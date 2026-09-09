@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#0a0a0a" />
+<title>BTC5 — Training Prototype v0.4</title>
+<style>
+:root{
+  --bg:#090909;--panel:#111;--panel2:#151515;--ink:#f7f7f3;--muted:#8c8c87;--line:#2a2a28;
+  --up:#42d392;--down:#ff6259;--soft:#1b1b1a;--accent:#f2f2ee;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--ink)}
+body{margin:0;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-feature-settings:"tnum" 1,"ss01" 1}
+button,input{font:inherit}.app{max-width:460px;margin:0 auto;min-height:100vh;padding:18px 18px 98px}
+.top{display:flex;justify-content:space-between;align-items:center;margin:2px 0 18px}.brand{font-weight:850;letter-spacing:-.045em;font-size:23px}
+.pill{border:1px solid var(--line);border-radius:99px;padding:7px 10px;font-size:12px;background:var(--panel)}.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:5px}
+.hero-price{font-size:42px;font-weight:780;letter-spacing:-.06em;line-height:1}.sub{margin-top:6px;font-size:13px;color:var(--muted)}
+.chart-card{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 10px 8px}.chart-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}.chart-wrap{height:74px;position:relative}.chart-wrap svg{width:100%;height:100%;overflow:visible}.chart-label{font-size:10px;fill:var(--muted)}.chart-open{stroke:#60605c;stroke-width:1;stroke-dasharray:4 4}.chart-line{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.chart-dot{fill:var(--ink)}
+.market-head{display:flex;justify-content:space-between;align-items:center;margin:10px 0 7px}.eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:760}.timer{font-size:25px;font-weight:790;letter-spacing:-.045em}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px}.openrow{display:flex;justify-content:space-between;align-items:center}.openprice{font-weight:700}
+.direction{font-size:12px;font-weight:800}.direction.up{color:var(--up)}.direction.down{color:var(--down)}
+.quotes{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:11px 0}.quote{border:1px solid var(--line);border-radius:18px;padding:16px;background:var(--panel2);text-align:left;cursor:pointer;color:var(--ink);transition:.15s}.quote.selected{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.quote-label{font-size:12px;font-weight:850;letter-spacing:.07em}.quote-price{font-size:34px;font-weight:790;letter-spacing:-.055em;margin-top:6px}.quote-hint{font-size:11px;color:var(--muted);margin-top:5px}
+.amounts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:9px 0}.chip{width:100%;min-width:0;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:13px;padding:9px 3px;text-align:center;cursor:pointer}.chip:focus{outline:none;border-color:var(--ink)}.chip.selected{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.inputwrap{display:flex;align-items:center;border:1px solid var(--line);border-radius:15px;background:var(--panel2);padding:0 12px}.inputwrap span{font-weight:750}.inputwrap input{width:100%;border:0;outline:0;background:transparent;color:var(--ink);padding:12px 8px;font-size:18px}
+.summary{margin:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:11px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}.summary strong{display:block;font-size:18px;margin-top:4px;letter-spacing:-.025em}.profit strong{color:var(--up)}
+.secondary{margin-top:-6px;margin-bottom:14px;font-size:11px;color:var(--muted)}
+.buy{width:100%;border:0;border-radius:15px;padding:14px;background:var(--accent);color:#0a0a0a;font-weight:850;cursor:pointer}.buy:disabled{opacity:.35;cursor:not-allowed}
+.section{margin-top:18px}.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.section-title h3{margin:0;font-size:15px}.position{margin-top:10px}.prow{display:flex;justify-content:space-between;margin:8px 0;font-size:13px}.pnl.pos{color:var(--up)}.pnl.neg{color:var(--down)}
+.sell{width:100%;margin-top:9px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:13px;padding:12px;font-weight:800;cursor:pointer}.empty{font-size:13px;color:var(--muted);padding:18px 0}
+.balance{display:grid;grid-template-columns:1fr 1fr;gap:10px}.bal strong{display:block;font-size:24px;letter-spacing:-.04em;margin-top:4px}.history-item{display:flex;justify-content:space-between;gap:8px;padding:11px 0;border-bottom:1px solid var(--line);font-size:12px}.history-item:last-child{border-bottom:0}.hist-main{font-weight:760}.hist-sub{color:var(--muted);margin-top:3px}
+.nav{position:fixed;bottom:0;left:0;right:0;background:rgba(9,9,9,.94);backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:10px 18px calc(10px + env(safe-area-inset-bottom));display:flex;justify-content:center}.navin{width:min(460px,100%);display:grid;grid-template-columns:repeat(4,1fr)}.navbtn{border:0;background:transparent;padding:8px;font-size:11px;color:var(--muted);cursor:pointer}.navbtn.active{color:var(--ink);font-weight:850}
+.screen{display:none}.screen.active{display:block}.notice{margin:14px 0;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:12px}.locked{background:#1b1b1b;color:#fff;border:1px solid var(--line)}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%) translateY(20px);opacity:0;background:#f2f2ee;color:#111;border-radius:99px;padding:10px 14px;font-size:12px;transition:.2s;z-index:30;pointer-events:none;white-space:nowrap}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.tiny{font-size:11px;color:var(--muted)}.danger{color:var(--down)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><div class="brand">BTC5</div><div class="pill"><span class="live-dot"></span><span id="feedLabel">CONNECTING</span></div></div>
+
+  <section id="trade" class="screen active">
+    <div class="eyebrow">BTC / USD</div>
+    <div id="btcPrice" class="hero-price">$—</div>
+    <div id="delta" class="sub">Waiting for BTC price…</div>
+
+    <div class="chart-card">
+      <div class="chart-head"><span class="tiny">THIS ROUND</span><span class="tiny">OPEN <span id="chartOpenText">—</span></span></div>
+      <div class="chart-wrap">
+        <svg id="btcChart" viewBox="0 0 400 74" preserveAspectRatio="none" aria-label="BTC price chart for current five minute round">
+          <line id="openLine" class="chart-open" x1="0" y1="37" x2="400" y2="37"></line>
+          <polyline id="priceLine" class="chart-line" points=""></polyline>
+          <circle id="priceDot" class="chart-dot" cx="0" cy="37" r="3"></circle>
+        </svg>
+      </div>
+    </div>
+
+    <div class="market-head"><div><div class="eyebrow">5 MINUTE MARKET · <span id="roundId">ROUND —</span></div></div><div><span id="timer" class="timer">05:00</span> <span class="tiny">LEFT</span></div></div>
+
+    <div class="card">
+      <div class="quotes">
+        <button class="quote selected" data-side="UP"><div class="quote-label">UP ↑</div><div id="upQuote" class="quote-price">50¢</div><div class="quote-hint">close ≥ open</div></button>
+        <button class="quote" data-side="DOWN"><div class="quote-label">DOWN ↓</div><div id="downQuote" class="quote-price">50¢</div><div class="quote-hint">close &lt; open</div></button>
+      </div>
+      <div id="lockNotice" class="notice locked" style="display:none">Trading locked for settlement.</div>
+      <div class="amounts">
+        <input class="chip" data-quick="0" inputmode="decimal" value="10" aria-label="Quick trade amount 1">
+        <input class="chip selected" data-quick="1" inputmode="decimal" value="25" aria-label="Quick trade amount 2">
+        <input class="chip" data-quick="2" inputmode="decimal" value="50" aria-label="Quick trade amount 3">
+        <input class="chip" data-quick="3" inputmode="decimal" value="100" aria-label="Quick trade amount 4">
+      </div>
+      <div class="summary">
+        <div><span class="tiny">POTENTIAL PAYOUT</span><strong id="potentialPayout">—</strong></div>
+        <div class="profit"><span class="tiny">POTENTIAL PROFIT</span><strong id="potentialProfit">—</strong></div>
+      </div>
+      <div class="secondary">Estimated shares: <span id="estShares">—</span></div>
+      <button id="buyBtn" class="buy">BUY UP</button>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><h3>Your positions</h3><span class="tiny" id="positionCount">0 OPEN</span></div>
+      <div id="positions"></div>
+    </div>
+  </section>
+
+  <section id="activity" class="screen">
+    <div class="eyebrow">ACTIVITY</div><h1 style="font-size:34px;letter-spacing:-.05em;margin:6px 0 20px">Round history</h1><div class="card" id="history"></div>
+  </section>
+
+  <section id="rewards" class="screen">
+    <div class="eyebrow">FOUNDING 1,000</div><h1 style="font-size:34px;letter-spacing:-.05em;margin:6px 0 18px">Launch rewards</h1>
+    <div class="card"><div class="tiny">FOUNDING OFFER</div><h2 style="margin:8px 0">Deposit $10.<br>Get a $10 Trading Gift.</h2><p class="tiny">Trading Gift is promotional trading credit and is not withdrawable.</p></div>
+    <div class="card" style="margin-top:10px"><div class="tiny">REFERRALS</div><h2 style="margin:8px 0">Give $10 · Get $10</h2><p class="tiny">Referral logic will be activated in the pre-launch build.</p></div>
+  </section>
+
+  <section id="wallet" class="screen">
+    <div class="eyebrow">TRAINING WALLET</div><h1 style="font-size:34px;letter-spacing:-.05em;margin:6px 0 20px">Portfolio</h1>
+    <div class="balance"><div class="card bal"><span class="tiny">AVAILABLE</span><strong id="walletCash">$10,000</strong></div><div class="card bal"><span class="tiny">OPEN VALUE</span><strong id="walletOpen">$0</strong></div></div>
+    <div class="card" style="margin-top:10px"><div class="prow"><span>Total fees paid</span><strong id="feesPaid">$0.00</strong></div><div class="prow"><span>Real deposits</span><strong>$0.00</strong></div><div class="tiny" style="margin-top:12px">Play-money prototype. No deposits, withdrawals or blockchain transactions.</div></div>
+    <button id="resetBtn" class="sell danger" style="margin-top:18px">Reset training account</button>
+  </section>
+</div>
+<div class="nav"><div class="navin"><button class="navbtn active" data-screen="trade">TRADE</button><button class="navbtn" data-screen="activity">ACTIVITY</button><button class="navbtn" data-screen="rewards">REWARDS</button><button class="navbtn" data-screen="wallet">WALLET</button></div></div>
+<div id="toast" class="toast"></div>
+<script>
+(() => {
+const CFG={roundMs:300000,lockMs:2000,fee:0.01,minTrade:1,maxTrade:250,volAnnual:0.60,spread:0.018};
+const raw=JSON.parse(localStorage.getItem('btc5_state_v03')||'null');
+const state=raw||{cash:10000,fees:0,positions:[],history:[],lastPrice:null,round:null};
+let price=state.lastPrice||null, selected='UP', ws=null, simTimer=null, hasFreshPrice=false, feedMode='CONNECTING';
+let chartPoints=[];
+let selectedQuick=1;
+const quickAmounts=()=>[...document.querySelectorAll('[data-quick]')];
+function selectedAmount(){const a=quickAmounts()[selectedQuick];return Math.max(0,Number(a?.value)||0)}
+function persistQuickAmounts(){localStorage.setItem('btc5_quick_amounts',JSON.stringify(quickAmounts().map(x=>x.value)))}
+const $=id=>document.getElementById(id); const money=n=>'$'+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+function save(){state.lastPrice=price;localStorage.setItem('btc5_state_v03',JSON.stringify(state));}
+function toast(t){$('toast').textContent=t;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),1800)}
+function normalCDF(x){const t=1/(1+.2316419*Math.abs(x)),d=.3989423*Math.exp(-x*x/2);let p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function bounds(v,a,b){return Math.max(a,Math.min(b,v))}
+function currentRoundTimes(now=Date.now()){const start=Math.floor(now/CFG.roundMs)*CFG.roundMs;return {start,end:start+CFG.roundMs}}
+function validRoundForNow(){const t=currentRoundTimes();return state.round&&state.round.start===t.start&&Number.isFinite(state.round.open)}
+function ensureRound(){if(!hasFreshPrice||!Number.isFinite(price))return;const t=currentRoundTimes();if(!validRoundForNow()){
+  if(state.round&&state.round.start!==t.start&&!state.round.settled&&Number.isFinite(state.round.open)) settleRound(state.round,price);
+  state.round={start:t.start,end:t.end,open:price,id:Math.floor(t.start/CFG.roundMs),settled:false,seededAt:Date.now(),feedMode};chartPoints=[{t:Date.now(),p:price}];save();return;
+}
+}
+// If the page first receives a live/sim price that is wildly different from a stale saved round and there are no trades in that round, reseed the open.
+function reconcileOpen(){if(!state.round||!hasFreshPrice||!Number.isFinite(price))return;const activeTrades=state.positions.some(p=>p.roundId===state.round.id&&!p.closed);const gap=Math.abs(price/state.round.open-1);if(!activeTrades&&gap>.03){state.round.open=price;state.round.seededAt=Date.now();state.round.feedMode=feedMode;save();}}
+function fairProb(){ensureRound();if(!state.round)return .5;const rem=Math.max(0,state.round.end-Date.now())/1000;if(rem<=0)return (price>=state.round.open)?0.999:0.001;const sigma=CFG.volAnnual/Math.sqrt(365*24*60*60);const logret=Math.log(price/state.round.open);const z=logret/(sigma*Math.sqrt(rem));return bounds(normalCDF(z),.03,.97)}
+function inventoryAdjustment(){if(!state.round)return 0;const up=state.positions.filter(p=>p.roundId===state.round.id&&p.side==='UP'&&!p.closed).reduce((s,p)=>s+p.shares,0);const down=state.positions.filter(p=>p.roundId===state.round.id&&p.side==='DOWN'&&!p.closed).reduce((s,p)=>s+p.shares,0);return bounds((up-down)/5000,-.05,.05)}
+function quotes(){const mid=bounds(fairProb()+inventoryAdjustment(),.03,.97);return {up:bounds(mid+CFG.spread/2,.02,.98),down:bounds(1-mid+CFG.spread/2,.02,.98),mid}}
+function isLocked(){return state.round&&state.round.end-Date.now()<=CFG.lockMs}
+function settleRound(round,close){if(round.settled)return;round.settled=true;round.close=close;round.result=close>=round.open?'UP':'DOWN';let net=0;state.positions.forEach(p=>{if(p.roundId===round.id&&!p.closed){const payout=p.side===round.result?p.shares:0;state.cash+=payout;p.closed=true;p.settled=true;p.exitValue=payout;p.pnl=payout-p.totalPaid;net+=p.pnl;}});state.history.unshift({id:round.id,open:round.open,close,result:round.result,net,ts:Date.now()});state.history=state.history.slice(0,50);toast(`${round.result} won · round settled`);save()}
+function quoteForSelected(){const q=quotes();return selected==='UP'?q.up:q.down}
+// User-entered amount is the total amount debited. The 1% fee is included inside that amount and hidden from the main ticket.
+function tradeMath(totalPaid,unit){const notional=totalPaid/(1+CFG.fee);const fee=totalPaid-notional;const shares=notional/unit;const payout=shares;const profit=payout-totalPaid;return {notional,fee,shares,payout,profit}}
+function buy(){ensureRound();if(!state.round)return toast('Waiting for BTC price');if(isLocked())return toast('Trading is locked');const totalPaid=selectedAmount();if(!Number.isFinite(totalPaid)||totalPaid<CFG.minTrade)return toast('Minimum trade is $1');if(totalPaid>CFG.maxTrade)return toast('Maximum training trade is $250');if(totalPaid>state.cash)return toast('Insufficient training balance');const unit=quoteForSelected(),m=tradeMath(totalPaid,unit);state.cash-=totalPaid;state.fees+=m.fee;state.positions.push({id:crypto.randomUUID(),roundId:state.round.id,side:selected,totalPaid,notional:m.notional,entryFee:m.fee,shares:m.shares,entry:unit,closed:false,ts:Date.now()});save();toast(`Bought ${selected} @ ${(unit*100).toFixed(1)}¢`);render()}
+function sell(id){ensureRound();if(!state.round||isLocked())return toast('Trading is locked');const p=state.positions.find(x=>x.id===id);if(!p||p.closed)return;const q=quotes(),unit=p.side==='UP'?bounds(q.up-CFG.spread,.01,.99):bounds(q.down-CFG.spread,.01,.99);const gross=p.shares*unit;const fee=gross*CFG.fee;const net=gross-fee;state.cash+=net;state.fees+=fee;p.closed=true;p.exit=unit;p.exitValue=net;p.exitFee=fee;p.pnl=net-p.totalPaid;save();toast(`Sold ${p.side} @ ${(unit*100).toFixed(1)}¢`);render()}
+
+function pushChartPoint(p){
+  if(!state.round||!Number.isFinite(p))return;
+  const now=Date.now();
+  const last=chartPoints[chartPoints.length-1];
+  if(last && now-last.t<700)return;
+  chartPoints.push({t:now,p});
+  chartPoints=chartPoints.filter(x=>x.t>=state.round.start-1000 && x.t<=state.round.end+1000).slice(-360);
+}
+function renderChart(){
+  if(!state.round||!Number.isFinite(price)){ $('priceLine').setAttribute('points',''); return; }
+  const pts=chartPoints.length?chartPoints:[{t:state.round.start,p:state.round.open},{t:Date.now(),p:price}];
+  const vals=pts.map(x=>x.p).concat([state.round.open]);
+  let lo=Math.min(...vals),hi=Math.max(...vals);
+  const pad=Math.max((hi-lo)*0.25,8); lo-=pad; hi+=pad;
+  const x=x=>Math.max(0,Math.min(400,400*(x.t-state.round.start)/CFG.roundMs));
+  const y=v=>112-(v-lo)/(hi-lo)*112;
+  $('priceLine').setAttribute('points',pts.map(q=>`${x(q).toFixed(1)},${y(q.p).toFixed(1)}`).join(' '));
+  const last=pts[pts.length-1]; $('priceDot').setAttribute('cx',x(last)); $('priceDot').setAttribute('cy',y(last.p));
+  const oy=y(state.round.open); $('openLine').setAttribute('y1',oy); $('openLine').setAttribute('y2',oy);
+  $('chartOpenText').textContent=money(state.round.open);
+}
+
+function render(){if(hasFreshPrice){ensureRound();reconcileOpen()}const hasRound=!!state.round&&Number.isFinite(price);const q=hasRound?quotes():{up:.5,down:.5};$('btcPrice').textContent=Number.isFinite(price)?money(price):'$—';
+  if(hasRound){renderChart();const diff=price-state.round.open;$('roundId').textContent='ROUND '+state.round.id;$('delta').innerHTML=`<span class="direction ${diff>=0?'up':'down'}">${diff>=0?'↑':'↓'} ${money(Math.abs(diff))}</span> ${diff>=0?'above':'below'} open`;const rem=Math.max(0,state.round.end-Date.now());const s=Math.ceil(rem/1000),m=Math.floor(s/60),ss=String(s%60).padStart(2,'0');$('timer').textContent=`${m}:${ss}`;} else {$('roundId').textContent='ROUND —';$('delta').textContent='Waiting for BTC price…';$('timer').textContent='05:00'}
+  $('upQuote').textContent=Math.round(q.up*100)+'¢';$('downQuote').textContent=Math.round(q.down*100)+'¢';$('lockNotice').style.display=hasRound&&isLocked()?'block':'none';$('buyBtn').disabled=!hasRound||isLocked();$('buyBtn').textContent='BUY '+selected;
+  const totalPaid=selectedAmount(),unit=selected==='UP'?q.up:q.down,m=tradeMath(totalPaid,unit);$('estShares').textContent=m.shares.toFixed(1);$('potentialPayout').textContent=money(m.payout);$('potentialProfit').textContent=(m.profit>=0?'+':'')+money(m.profit);
+  const open=hasRound?state.positions.filter(p=>!p.closed&&p.roundId===state.round.id):[];$('positionCount').textContent=open.length+' OPEN';$('positions').innerHTML=open.length?open.map(p=>{const cur=p.side==='UP'?q.up:q.down,val=p.shares*cur,pnl=val-p.totalPaid;return `<div class="card position"><div class="openrow"><strong>${p.side} ${p.side==='UP'?'↑':'↓'}</strong><strong class="pnl ${pnl>=0?'pos':'neg'}">${pnl>=0?'+':''}${money(pnl)}</strong></div><div class="prow"><span>Entry</span><strong>${(p.entry*100).toFixed(1)}¢</strong></div><div class="prow"><span>Current</span><strong>${(cur*100).toFixed(1)}¢</strong></div><div class="prow"><span>Current value</span><strong>${money(val)}</strong></div><div class="prow"><span>If held & wins</span><strong>${money(p.shares)}</strong></div><button class="sell" data-sell="${p.id}">SELL POSITION</button></div>`}).join(''):'<div class="empty">No open position in this round.</div>';
+  document.querySelectorAll('[data-sell]').forEach(b=>b.onclick=()=>sell(b.dataset.sell));const openValue=open.reduce((sum,p)=>sum+p.shares*(p.side==='UP'?q.up:q.down),0);$('walletCash').textContent=money(state.cash);$('walletOpen').textContent=money(openValue);$('feesPaid').textContent=money(state.fees);$('history').innerHTML=state.history.length?state.history.map(h=>`<div class="history-item"><div><div class="hist-main">${h.result} WON · #${h.id}</div><div class="hist-sub">${money(h.open)} → ${money(h.close)}</div></div><div class="${h.net>=0?'pnl pos':'pnl neg'}">${h.net>=0?'+':''}${money(h.net)}</div></div>`).join(''):'<div class="empty">Completed rounds will appear here.</div>';
+}
+function onTick(p){if(Number.isFinite(p)&&p>1000){price=p;hasFreshPrice=true;ensureRound();pushChartPoint(p);}render()}
+function setFeed(mode){feedMode=mode;$('feedLabel').textContent=mode}
+function connect(){try{ws=new WebSocket('wss://ws-feed.exchange.coinbase.com');ws.onopen=()=>{ws.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD'],channels:['ticker']}));setFeed('LIVE')};ws.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='ticker'&&d.price)onTick(Number(d.price))}catch(_){}};ws.onerror=fallback;ws.onclose=()=>setTimeout(fallback,1000)}catch(e){fallback()}}
+function fallback(){if(simTimer)return;setFeed('SIM');if(!Number.isFinite(price))price=112400;hasFreshPrice=true;simTimer=setInterval(()=>{price=Math.max(1000,price+(Math.random()-.5)*18);onTick(price)},800);render()}
+document.querySelectorAll('.quote').forEach(b=>b.onclick=()=>{selected=b.dataset.side;document.querySelectorAll('.quote').forEach(x=>x.classList.toggle('selected',x.dataset.side===selected));render()});
+const savedQuick=JSON.parse(localStorage.getItem('btc5_quick_amounts')||'null');
+if(Array.isArray(savedQuick)&&savedQuick.length===4) quickAmounts().forEach((x,i)=>x.value=savedQuick[i]);
+quickAmounts().forEach((b,i)=>{
+  b.addEventListener('focus',()=>{selectedQuick=i;quickAmounts().forEach((x,j)=>x.classList.toggle('selected',j===i));b.select();render()});
+  b.addEventListener('click',()=>{selectedQuick=i;quickAmounts().forEach((x,j)=>x.classList.toggle('selected',j===i));render()});
+  b.addEventListener('input',()=>{selectedQuick=i;persistQuickAmounts();render()});
+  b.addEventListener('blur',()=>{if(!Number.isFinite(Number(b.value))||Number(b.value)<1)b.value='1';persistQuickAmounts();render()});
+});
+$('buyBtn').onclick=buy;
+document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.navbtn').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id===b.dataset.screen));render()});
+$('resetBtn').onclick=()=>{if(confirm('Reset fake balance and training history?')){localStorage.removeItem('btc5_state_v03');location.reload()}};
+setInterval(()=>{if(hasFreshPrice)render()},250);connect();render();
+})();
+</script>
+</body>
+</html>
