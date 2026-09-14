@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="theme-color" content="#0a0a0a" />
-<title>BTC5 — Training Prototype v0.8.2</title>
+<title>BTC5 — Training Prototype v0.8.3</title>
 <style>
 :root{
   --bg:#090909;--panel:#111;--panel2:#151515;--ink:#f7f7f3;--muted:#8c8c87;--line:#2a2a28;
@@ -53,7 +53,6 @@ button,input{font:inherit}.app{max-width:460px;margin:0 auto;min-height:100vh;pa
 body{padding-bottom:150px}
 
 
-.tradeDock.sticky 
 
 .tradeDock{
   position:fixed;
@@ -187,6 +186,7 @@ let orderMode='instant';
 let makerOrders=[];
 let dockAmounts=[10,25,50,100],selectedDockAmount=1;
 function selectedAmount(){return Number(dockAmounts[selectedDockAmount])||0}
+window.addEventListener('error',e=>{const t=document.getElementById('toast');if(t){t.textContent='App error — refresh';t.classList.add('show')}});
 const $=id=>document.getElementById(id); const money=n=>'$'+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 function save(){state.lastPrice=price;localStorage.setItem('btc5_state_v03',JSON.stringify(state));}
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),1800)}
@@ -319,7 +319,7 @@ function renderChart(){
 
 function render(){renderDockAmounts();if(hasFreshPrice){ensureRound();reconcileOpen()}const hasRound=!!state.round&&Number.isFinite(price);const q=hasRound?quotes():{up:.5,down:.5};$('btcPrice').textContent=Number.isFinite(price)?money(price):'$—';
   if(hasRound){renderChart();const diff=price-state.round.open;$('roundId').textContent='ROUND '+state.round.id;$('delta').innerHTML=`<span class="direction ${diff>=0?'up':'down'}">${diff>=0?'↑':'↓'} ${money(Math.abs(diff))}</span> ${diff>=0?'above':'below'} open`;const rem=Math.max(0,state.round.end-Date.now());const s=Math.ceil(rem/1000),m=Math.floor(s/60),ss=String(s%60).padStart(2,'0');$('timer').textContent=`${m}:${ss}`;} else {$('roundId').textContent='ROUND —';$('delta').textContent='Waiting for BTC price…';$('timer').textContent='05:00'}
-  $('upQuote').textContent=Math.round(q.up*100)+'¢';$('downQuote').textContent=Math.round(q.down*100)+'¢';$('lockNotice').style.display=hasRound&&isLocked()?'block':'none';$('buyBtn').disabled=!hasRound||isLocked();$('buyBtn').textContent='BUY '+selected;
+  $('upQuote').textContent=Math.round(q.up*100)+'¢';$('downQuote').textContent=Math.round(q.down*100)+'¢';$('lockNotice').style.display=hasRound&&isLocked()?'block':'none';$('buyBtn').style.display=orderMode==='limit'?'block':'none';$('buyBtn').disabled=!hasRound||isLocked();if(orderMode==='limit')$('buyBtn').textContent='PLACE LIMIT '+selected;
   const totalPaid=selectedAmount(),unit=selected==='UP'?q.up:q.down,m=tradeMath(totalPaid,unit);$('estShares').textContent=m.shares.toFixed(1);$('potentialPayout').textContent=money(m.payout);$('potentialProfit').textContent=(m.profit>=0?'+':'')+money(m.profit);
   $('limitRow').classList.toggle('show',orderMode==='limit');$('orderModeBtn').textContent=orderMode==='instant'?'INSTANT⌄':'LIMIT⌄';if(orderMode==='limit')$('buyBtn').textContent='PLACE LIMIT '+selected;
   const lv=bookLevels();$('bookRows').innerHTML=lv.map(x=>`<div class="bookrow"><span>${x.type}</span><span>${(x.p*100).toFixed(0)}¢</span><span>$${x.s}</span></div>`).join('');$('makerOrders').innerHTML=makerOrders.filter(o=>state.round&&o.roundId===state.round.id).map(o=>`<div class="orderrow"><span>MAKER ${o.side} · ${(o.price*100).toFixed(0)}¢ · $${o.remaining.toFixed(0)}</span><button class="cancel" data-cancel="${o.id}">CANCEL</button></div>`).join('');document.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=()=>cancelMaker(b.dataset.cancel));
