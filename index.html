@@ -346,6 +346,12 @@ document.querySelectorAll('[data-mode-select]').forEach(b=>b.onclick=()=>{
   render();
 });
 $('limitPrice').oninput=render;
+document.querySelectorAll('[data-dockamt]').forEach((b,i)=>b.onclick=()=>{selectedDockAmount=i;render();});
+$('dockEdit').onclick=()=>{$('editPanel').classList.toggle('show');};
+document.querySelectorAll('[data-editamt]').forEach((x,i)=>{
+  x.oninput=()=>{const v=Math.max(1,Number(x.value)||1);dockAmounts[i]=v;saveDockAmounts();renderDockAmounts();render();};
+});
+loadDockAmounts();
 
 $('buyBtn').onclick=buy;
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>{document.querySelectorAll('.navbtn').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id===b.dataset.screen));render()});
