@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>BTC5 Practice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -23,7 +29,8 @@
   --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+button, .label, header.top, footer.trade { -webkit-user-select: none; user-select: none; }
 body { background: var(--bg); color: var(--text); font: 400 15px/1.45 var(--font-ui); display: flex; justify-content: center; -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -32,7 +39,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .app { width: 100%; max-width: 520px; height: 100%; display: flex; flex-direction: column; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
-header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand b { font-weight: 800; font-size: 18px; letter-spacing: 0.04em; }
 .pill { font: 600 10px/1 var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 7px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); white-space: nowrap; }
@@ -43,6 +50,18 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .wallet small { color: var(--muted); font-size: 11px; }
 
 main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+.product { display: flex; flex-direction: column; gap: 8px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; padding: 3px; gap: 3px; }
+.seg button { background: none; border: 0; border-radius: 4px; padding: 8px; font: 600 12px var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.pot { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.pot-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pot-label { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.pot-total { font-size: 24px; font-weight: 500; }
+.pot-timer { margin-left: auto; font-size: 12.5px; }
+.pot-track { height: 10px; border-radius: 5px; background: var(--down); overflow: hidden; }
+.pot-bar { height: 100%; background: var(--up); border-right: 2px solid var(--bg); width: 50%; }
+.pot-legend { display: flex; justify-content: space-between; font-size: 13px; }
 .quote { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: end; }
 .label { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 #price { font-size: clamp(30px, 9.5vw, 42px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em; }
@@ -82,7 +101,7 @@ details dl { margin: 12px 0; display: grid; gap: 10px; }
 details dt { font-weight: 600; font-size: 13px; }
 details dd { margin: 2px 0 0; color: var(--muted); font-size: 13px; max-width: 60ch; }
 
-footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; }
 #tradeMsg { min-height: 18px; font-size: 12.5px; line-height: 1.35; color: var(--text); }
 #tradeMsg[data-tone="up"] { color: var(--up); } #tradeMsg[data-tone="down"] { color: var(--down); }
 .mode-wrap { position: relative; width: calc((100% - 8px) / 4); min-width: 92px; }
@@ -122,11 +141,19 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><b>BTC5</b><span class="pill" id="feed" data-feed="sim">Simulated price</span></div>
+    <div class="brand"><b id="brand">BTC5</b><span class="pill" id="feed" data-feed="sim">Simulated price</span></div>
     <div class="wallet"><span class="num" id="balance">$1,000.00</span><small id="inPlay">Practice money</small></div>
   </header>
 
   <main>
+    <div class="product">
+      <div class="seg" role="group" aria-label="Game type">
+        <button type="button" id="prodMarket" aria-pressed="true">Market</button>
+        <button type="button" id="prodPool" aria-pressed="false">Pool</button>
+      </div>
+      <p class="note" id="prodNote"></p>
+    </div>
+
     <div class="quote">
       <div>
         <div class="label">Bitcoin now</div>
@@ -141,7 +168,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
     </div>
 
     <canvas id="chart" role="img" aria-label="Bitcoin price during this round against the price to beat"></canvas>
-    <p class="note" id="feedNote">This preview cannot reach an exchange, so the price here is simulated. Hosted on your own site, the same page connects to a live feed.</p>
+    <p class="note" id="feedNote">Live prices are not reachable right now, so the price shown is simulated. Results here do not reflect the real market.</p>
 
     <section aria-labelledby="h-pos">
       <h2 class="label" id="h-pos"><span>This round</span><span></span></h2>
@@ -166,6 +193,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
         <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
+        <div><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>
       </dl>
       <button type="button" class="btn-line" id="resetBtn">Reset practice balance</button>
@@ -174,7 +202,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 
   <footer class="trade">
     <div id="tradeMsg" role="status" aria-live="polite"></div>
-    <div class="mode-wrap">
+    <div class="mode-wrap" id="modeWrap">
       <button type="button" id="modeBtn" aria-haspopup="true" aria-expanded="false"><span id="modeLabel">Instant</span><span aria-hidden="true">▾</span></button>
       <div class="menu" id="modeMenu" role="menu" hidden>
         <button type="button" role="menuitemradio" aria-checked="true" data-mode="instant"><b>Instant</b><small>Buy now at the current price</small></button>
@@ -206,6 +234,8 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
   </footer>
 </div>
 <script>
+/* Partner settings: a licensed operator can rebrand the app here without touching the code below. */
+window.BTC5_CONFIG = window.BTC5_CONFIG || { brand: "BTC5", startBalance: 1000, colors: null /* e.g. { up: "#37d39a", down: "#ff5c4d" } */ };
 /* BTC5 market engine: pure functions, no DOM. */
 const Engine = (() => {
   const ROUND = 300;        // seconds per round
@@ -214,6 +244,8 @@ const Engine = (() => {
   const HALF_SPREAD = 0.01; // 1 cent each side of the fair price
   const SIGMA_DEFAULT = 0.00012; // per-second volatility used until enough data
   const SIGMA_MIN = 0.00003, SIGMA_MAX = 0.0006;
+  const POOL_ENTRY = 120;   // pool mode: entries accepted for the first 2 minutes of a round
+  const POOL_CUT = 0.03;    // pool mode: platform share of the pot
 
   const r2 = x => Math.round(x * 100) / 100;
 
@@ -257,9 +289,13 @@ const Engine = (() => {
     const r = Math.log(price / prevPrice);
     return lambda * prevVar + (1 - lambda) * r * r;
   }
+  /* Pool mode: winners split the pot, less the platform cut, in proportion to their stake. */
+  const poolPayout = (mine, sidePool, pot) => (sidePool > 0 ? mine / sidePool * pot * (1 - POOL_CUT) : 0);
+  const poolMultiplier = (sidePool, pot, add = 0) => (sidePool + add > 0 ? (pot + add) * (1 - POOL_CUT) / (sidePool + add) : 0);
+
   const sigmaFrom = variance => Math.min(SIGMA_MAX, Math.max(SIGMA_MIN, Math.sqrt(variance)));
 
-  return { ROUND, LOCK, FEE, SIGMA_DEFAULT, normCdf, roundStart, fairUp, quote,
+  return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
     instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom };
 })();
 
@@ -271,7 +307,8 @@ const Engine = (() => {
     get(k, d) { try { const v = localStorage.getItem('btc5.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('btc5.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
   };
-  const START_BALANCE = 1000;
+  const CFG = Object.assign({ brand: 'BTC5', startBalance: 1000, colors: null }, window.BTC5_CONFIG || {});
+  const START_BALANCE = CFG.startBalance;
   const SIDES = ['up', 'down'];
   const NAME = { up: 'UP', down: 'DOWN' };
 
@@ -281,6 +318,7 @@ const Engine = (() => {
     amount: store.get('amount', 10),
     history: store.get('history', []),
     mode: 'instant', limitSide: null,
+    product: store.get('product', 'market'), pool: null,
     feed: 'sim', feedName: 'Simulated price', feedState: 'ok',
     price: null, prevPrice: null, lastTickMs: 0, lastSec: 0,
     secs: [], variance: E.SIGMA_DEFAULT ** 2,
@@ -306,12 +344,39 @@ const Engine = (() => {
     return E.quote(p);
   }
   const inPlay = () => SIDES.reduce((a, s) => a + (S.positions[s] ? S.positions[s].cost : 0), 0)
-    + S.orders.reduce((a, o) => a + o.amount, 0);
+    + S.orders.reduce((a, o) => a + o.amount, 0) + (S.pool ? S.pool.mine.up + S.pool.mine.down : 0);
+
+  /* ---------- pool mode: one pot per round, with a simulated practice crowd ---------- */
+  const CROWD_RATE = 1.2, CROWD_MEAN = 20;   // arrivals per second, average stake
+  const newPool = start => ({ start, up: 250 + Math.round(Math.random() * 350), down: 250 + Math.round(Math.random() * 350), mine: { up: 0, down: 0 } });
+  const poolOpen = () => S.pool != null && S.round.start != null && nowSec() < S.round.start + E.POOL_ENTRY;
+  const poolLeft = () => Math.max(0, S.round.start + E.POOL_ENTRY - nowSec());
+  function crowdLean() { const p = E.fairUp(S.price, S.round.open, E.sigmaFrom(S.variance), remaining()); return 0.5 + 0.6 * (p - 0.5); }
+  function catchUpPool() {
+    if (!S.pool) return;
+    const elapsed = Math.min(E.POOL_ENTRY, Math.max(0, nowSec() - S.pool.start));
+    const total = elapsed * CROWD_RATE * CROWD_MEAN, share = 0.38 + Math.random() * 0.24;
+    S.pool.up += Math.round(total * share); S.pool.down += Math.round(total * (1 - share));
+  }
+  function crowdTick(dt) {
+    if (!poolOpen() || S.price == null || Math.random() > CROWD_RATE * dt) return;
+    const stake = Math.min(250, Math.max(2, Math.round(Math.exp(2.7 + 0.8 * gauss()))));
+    S.pool[Math.random() < crowdLean() ? 'up' : 'down'] += stake;
+  }
+  function enterPool(side) {
+    if (S.price == null) { say('Waiting for the first price.'); return; }
+    if (!poolOpen()) { say(`Entries are closed for this round. The next round opens in ${Math.ceil(remaining())}s.`); return; }
+    if (S.amount > S.balance + 1e-9) { say(`Not enough practice balance for ${usd0(S.amount)}. You have ${usd(S.balance)}.`); return; }
+    S.balance -= S.amount; S.pool.mine[side] += S.amount; S.pool[side] += S.amount;
+    say(`${usd0(S.amount)} added to the ${NAME[side]} pool. Your payout is fixed when entries close.`, side);
+    persist(); structure(); render();
+  }
 
   function persist() {
     store.set('balance', S.balance); store.set('presets', S.presets);
     store.set('amount', S.amount); store.set('history', S.history.slice(0, 40));
-    store.set('open', { start: S.round.start, feed: S.feed, positions: S.positions, orders: S.orders });
+    store.set('product', S.product);
+    store.set('open', { start: S.round.start, feed: S.feed, positions: S.positions, orders: S.orders, pool: S.pool });
   }
 
   /* ---------- price ingestion and rounds ---------- */
@@ -319,12 +384,12 @@ const Engine = (() => {
     const sec = Math.floor(tsMs / 1000);
     const rs = E.roundStart(sec);
     if (S.round.start == null) {
-      S.round = { start: rs, open: price };
+      S.round = { start: rs, open: price }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
     } else if (rs !== S.round.start) {
       const boundaryMs = (S.round.start + E.ROUND) * 1000;
       const stale = boundaryMs - S.lastTickMs > 10000 || rs - S.round.start > E.ROUND;
       closeRound(S.price, stale);
-      S.round = { start: rs, open: price };
+      S.round = { start: rs, open: price }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
     }
     if (sec > S.lastSec) {
       const last = S.secs[S.secs.length - 1];
@@ -348,6 +413,18 @@ const Engine = (() => {
       const pay = voided ? pos.cost : (s === result ? pos.shares : 0);
       cost += pos.cost; payout += pay;
       S.history.unshift({ t: S.round.start, side: s, cost: pos.cost, payout: pay, voided: !!voided });
+    }
+    const pl = S.pool;
+    if (pl && (pl.mine.up || pl.mine.down)) {
+      had = true;
+      const refund = voided || !(pl[result] > 0);
+      for (const s of SIDES) {
+        if (!pl.mine[s]) continue;
+        const pay = refund ? pl.mine[s] : (s === result ? E.poolPayout(pl.mine[s], pl[s], pl.up + pl.down) : 0);
+        cost += pl.mine[s]; payout += pay;
+        S.history.unshift({ t: S.round.start, side: s, cost: pl.mine[s], payout: pay, voided: !!refund, pool: true });
+      }
+      pl.mine = { up: 0, down: 0 };
     }
     for (const o of S.orders) S.balance += o.amount;
     S.balance += payout;
@@ -428,6 +505,7 @@ const Engine = (() => {
     let any = false;
     for (const s of SIDES) if (S.positions[s]) { S.balance += S.positions[s].cost; any = true; }
     for (const o of S.orders) { S.balance += o.amount; any = true; }
+    if (S.pool) for (const s of SIDES) if (S.pool.mine[s]) { S.balance += S.pool.mine[s]; S.pool[s] -= S.pool.mine[s]; S.pool.mine[s] = 0; any = true; }
     S.positions = { up: null, down: null }; S.orders = [];
     if (any && reason) say(reason);
     return any;
@@ -460,7 +538,25 @@ const Engine = (() => {
     $('inPlay').textContent = ip > 0 ? `${usd(ip)} in play` : 'Practice money';
 
     const limitC = Number($('limitPrice').value) / 100;
-    for (const side of SIDES) {
+    const isPool = S.product === 'pool', pl = S.pool;
+    if (isPool && pl) {
+      const pot = pl.up + pl.down, openNow = poolOpen();
+      for (const side of SIDES) {
+        const mult = E.poolMultiplier(pl[side], pot, openNow ? S.amount : 0);
+        $(side + 'Px').textContent = mult.toFixed(2) + '×';
+        $(side + 'Win').textContent = openNow ? `${usd0(S.amount)} pays about ${usd(S.amount * mult)}` : 'Entries closed';
+        $(side + 'Btn').disabled = !openNow;
+        $(side + 'Btn').setAttribute('aria-pressed', 'false');
+        const w = $('pworth-' + side);
+        if (w && pl.mine[side]) w.textContent = `${openNow ? 'pays about' : 'pays'} ${usd(E.poolPayout(pl.mine[side], pl[side], pot))} if ${NAME[side]} wins`;
+      }
+      const set = (id, t) => { const n = $(id); if (n) n.textContent = t; };
+      set('potTotal', usd0(pot)); set('potUp', usd0(pl.up)); set('potDown', usd0(pl.down));
+      const bar = $('potBar'); if (bar) bar.style.width = (pot > 0 ? pl.up / pot * 100 : 50).toFixed(1) + '%';
+      const pm = Math.floor(poolLeft() / 60), ps = Math.floor(poolLeft() % 60);
+      set('potTimer', openNow ? `Entries close in ${pm}:${String(ps).padStart(2, '0')}` : 'Entries closed. Payouts are now fixed.');
+    }
+    if (!isPool) for (const side of SIDES) {
       const useLimit = S.mode === 'limit' && S.limitSide === side && limitC > 0 && limitC < 1;
       const px = useLimit ? limitC : q[side].ask;
       const win = useLimit ? E.limitShares(S.amount, px) : E.instantShares(S.amount, px);
@@ -476,7 +572,7 @@ const Engine = (() => {
         if (b) { b.textContent = `Sell for ${usd(worth)}`; b.disabled = rem <= E.LOCK; }
       }
     }
-    if (S.mode === 'limit') {
+    if (!isPool && S.mode === 'limit') {
       const pb = $('placeLimit');
       pb.disabled = !S.limitSide || rem <= E.LOCK;
       pb.textContent = S.limitSide ? `Place limit: ${NAME[S.limitSide]} at ${Math.round(limitC * 100) || '–'}¢` : 'Tap UP or DOWN first';
@@ -494,7 +590,32 @@ const Engine = (() => {
   function structure() {
     const box = $('positions'); box.textContent = '';
     let rows = 0;
+    const isPool = S.product === 'pool';
+    if (isPool && S.pool) {
+      const pot = el('div', 'pot');
+      const head = el('div', 'pot-head');
+      const total = el('span', 'num pot-total'); total.id = 'potTotal';
+      const timer = el('span', 'pot-timer'); timer.id = 'potTimer';
+      head.append(el('span', 'pot-label', 'Pot'), total, timer);
+      const track = el('div', 'pot-track'); const bar = el('div', 'pot-bar'); bar.id = 'potBar'; track.append(bar);
+      const legend = el('div', 'pot-legend num');
+      const lu = el('span'); lu.append(el('span', 'tag up', 'UP'), ' '); const luv = el('span'); luv.id = 'potUp'; lu.append(luv);
+      const ld = el('span'); const ldv = el('span'); ldv.id = 'potDown'; ld.append(ldv, ' ', el('span', 'tag down', 'DOWN'));
+      legend.append(lu, ld);
+      pot.append(head, track, legend, el('p', 'note', `Winners split the pot after a ${Math.round(E.POOL_CUT * 100)}% platform cut. The other players in this practice pot are simulated.`));
+      box.append(pot);
+      for (const side of SIDES) {
+        if (!S.pool.mine[side]) continue; rows++;
+        const row = el('div', 'row'); const info = el('div', 'row-main');
+        info.append(el('span', 'tag ' + side, NAME[side]), el('span', 'row-title', `${usd(S.pool.mine[side])} in the pool`));
+        const sub = el('span', 'row-sub'); sub.id = 'pworth-' + side; info.append(sub);
+        row.append(info); box.append(row);
+      }
+      if (!rows) box.append(el('p', 'empty', 'You have no entry in this round. Pick an amount, then tap UP or DOWN while entries are open.'));
+      rows = 1;
+    }
     for (const side of SIDES) {
+      if (isPool) break;
       const pos = S.positions[side]; if (!pos) continue; rows++;
       const row = el('div', 'row');
       const info = el('div', 'row-main');
@@ -505,6 +626,7 @@ const Engine = (() => {
       row.append(info, b); box.append(row);
     }
     for (const o of S.orders) {
+      if (isPool) break;
       rows++;
       const row = el('div', 'row');
       const info = el('div', 'row-main');
@@ -529,8 +651,8 @@ const Engine = (() => {
     for (const h of S.history.slice(0, 15)) {
       const row = el('div', 'row');
       const info = el('div', 'row-main');
-      const how = h.voided ? 'cancelled' : h.sold ? 'sold early' : h.payout > 0 ? 'won' : 'lost';
-      info.append(el('span', 'tag ' + h.side, NAME[h.side]), el('span', 'row-title', `${clock(h.t)} · ${usd(h.cost)} in · ${how}`));
+      const how = h.voided ? 'returned' : h.sold ? 'sold early' : h.payout > 0 ? 'won' : 'lost';
+      info.append(el('span', 'tag ' + h.side, NAME[h.side]), el('span', 'row-title', `${clock(h.t)} · ${h.pool ? 'pool · ' : ''}${usd(h.cost)} in · ${how}`));
       const pl = el('span', 'pl', signed(h.payout - h.cost)); pl.dataset.side = h.payout - h.cost >= 0 ? 'up' : 'down';
       row.append(info, pl); hist.append(row);
     }
@@ -604,11 +726,24 @@ const Engine = (() => {
     S.mode = mode; S.limitSide = null;
     $('modeLabel').textContent = mode === 'instant' ? 'Instant' : 'Limit';
     $('modeMenu').hidden = true; $('modeBtn').setAttribute('aria-expanded', 'false');
-    $('limitRow').hidden = mode !== 'limit';
+    $('limitRow').hidden = mode !== 'limit' || S.product === 'pool';
     document.querySelectorAll('#modeMenu button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
     render();
   }
+  function setProduct(p) {
+    S.product = p === 'pool' ? 'pool' : 'market';
+    $('prodMarket').setAttribute('aria-pressed', String(S.product === 'market'));
+    $('prodPool').setAttribute('aria-pressed', String(S.product === 'pool'));
+    $('prodNote').textContent = S.product === 'pool'
+      ? 'Pool: everyone stakes into one pot during the first 2 minutes. Winners split it. No selling early.'
+      : 'Market: buy UP or DOWN shares at live prices. Sell any time before the close.';
+    $('modeWrap').hidden = S.product === 'pool';
+    $('limitRow').hidden = S.product === 'pool' || S.mode !== 'limit';
+    S.limitSide = null; store.set('product', S.product);
+    if (S.price != null) { structure(); render(); }
+  }
   function tapSide(side) {
+    if (S.product === 'pool') return enterPool(side);
     if (S.mode === 'instant') return buyInstant(side);
     S.limitSide = side;
     $('limitPrice').value = Math.max(1, Math.round(quotes()[side].bid * 100) - 2);
@@ -631,13 +766,14 @@ const Engine = (() => {
   function resetBalance() {
     const b = $('resetBtn');
     if (!resetArmed) {
-      b.textContent = 'Tap again to reset to $1,000';
+      b.textContent = 'Tap again to reset to ' + usd0(START_BALANCE);
       resetArmed = setTimeout(() => { resetArmed = null; b.textContent = 'Reset practice balance'; }, 4000);
       return;
     }
     clearTimeout(resetArmed); resetArmed = null; b.textContent = 'Reset practice balance';
     S.positions = { up: null, down: null }; S.orders = []; S.history = []; S.balance = START_BALANCE;
-    say('Practice balance reset to $1,000.'); persist(); structure(); render();
+    if (S.pool) for (const s of SIDES) { S.pool[s] -= S.pool.mine[s]; S.pool.mine[s] = 0; }
+    say('Practice balance reset to ' + usd0(START_BALANCE) + '.'); persist(); structure(); render();
   }
 
   /* ---------- simulated feed (used when no live feed is reachable) ---------- */
@@ -648,7 +784,7 @@ const Engine = (() => {
     simPrice = 100000 * (0.94 + Math.random() * 0.12);
     const now = Date.now(); S.silent = true;
     for (let t = now - 47 * 60 * 1000; t < now; t += 1000) { simPrice *= Math.exp(SIG * gauss()); ingest(simPrice, t); }
-    S.silent = false;
+    S.silent = false; catchUpPool();
     simTimer = setInterval(() => { simPrice *= Math.exp(SIG * 0.5 * gauss()); ingest(simPrice, Date.now()); }, 250);
   }
 
@@ -678,7 +814,7 @@ const Engine = (() => {
     clearInterval(simTimer);
     refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
     S.feed = 'live'; S.feedName = src.name;
-    S.secs = []; S.results = []; S.round = { start: null, open: null };
+    S.secs = []; S.results = []; S.round = { start: null, open: null }; S.pool = null;
     S.price = null; S.prevPrice = null; S.lastSec = 0; S.lastTickMs = Date.now(); S.variance = E.SIGMA_DEFAULT ** 2;
     setInterval(() => { if (latestLive != null) { const p = latestLive; latestLive = null; ingest(p, Date.now()); } }, 200);
     backfill(src.name);
@@ -721,18 +857,22 @@ const Engine = (() => {
   function refundSaved(saved) {
     for (const s of SIDES) if (saved.positions && saved.positions[s]) S.balance += saved.positions[s].cost;
     for (const o of saved.orders || []) S.balance += o.amount;
+    if (saved.pool && saved.pool.mine) S.balance += (saved.pool.mine.up || 0) + (saved.pool.mine.down || 0);
   }
   function restore(saved) {
     if (saved.start === S.round.start && S.round.start != null) {
       S.positions = { up: saved.positions.up || null, down: saved.positions.down || null };
       S.orders = saved.orders || [];
       S.orderSeq = S.orders.reduce((a, o) => Math.max(a, o.id + 1), 1);
+      if (saved.pool && saved.pool.start === S.round.start && saved.pool.mine) S.pool = saved.pool;
     } else refundSaved(saved);
     persist(); structure(); render();
   }
 
   /* ---------- start ---------- */
   function init() {
+    $('brand').textContent = CFG.brand;
+    if (CFG.colors) for (const k of ['up', 'down']) if (CFG.colors[k]) document.documentElement.style.setProperty('--' + k, CFG.colors[k]);
     $('upBtn').addEventListener('click', () => tapSide('up'));
     $('downBtn').addEventListener('click', () => tapSide('down'));
     $('modeBtn').addEventListener('click', () => { const m = $('modeMenu'); m.hidden = !m.hidden; $('modeBtn').setAttribute('aria-expanded', String(!m.hidden)); });
@@ -744,16 +884,20 @@ const Engine = (() => {
     $('limitUp').addEventListener('click', () => { const i = $('limitPrice'); i.value = Math.min(99, (Math.round(Number(i.value)) || 50) + 1); render(); });
     $('editForm').addEventListener('submit', savePresets);
     $('resetBtn').addEventListener('click', resetBalance);
+    $('prodMarket').addEventListener('click', () => setProduct('market'));
+    $('prodPool').addEventListener('click', () => setProduct('pool'));
     window.addEventListener('resize', render);
 
     const saved = store.get('open', null);
-    const hasSaved = saved && saved.start && ((saved.orders || []).length || (saved.positions && (saved.positions.up || saved.positions.down)));
+    const hasSaved = saved && saved.start && ((saved.orders || []).length || (saved.positions && (saved.positions.up || saved.positions.down)) || (saved.pool && saved.pool.mine && (saved.pool.mine.up || saved.pool.mine.down)));
     startSim();
     if (hasSaved && saved.feed === 'live') pendingRestore = saved;
     else if (hasSaved) restore(saved);
+    setProduct(S.product);
     structure(); render();
     setInterval(() => {
       if (S.price == null) return;
+      crowdTick(0.25);
       if (S.feed === 'sim' || E.roundStart(nowSec()) === S.round.start) render();
       else if (Date.now() - S.lastTickMs > 1500) ingest(S.price, Date.now());
     }, 250);
