@@ -146,7 +146,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
   </header>
 
   <main>
-    <div class="product">
+    <div class="product" id="productBox">
       <div class="seg" role="group" aria-label="Game type">
         <button type="button" id="prodMarket" aria-pressed="true">Market</button>
         <button type="button" id="prodPool" aria-pressed="false">Pool</button>
@@ -193,7 +193,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
         <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
-        <div><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
+        <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>
       </dl>
       <button type="button" class="btn-line" id="resetBtn">Reset practice balance</button>
@@ -235,7 +235,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 </div>
 <script>
 /* Partner settings: a licensed operator can rebrand the app here without touching the code below. */
-window.BTC5_CONFIG = window.BTC5_CONFIG || { brand: "BTC5", startBalance: 1000, colors: null /* e.g. { up: "#37d39a", down: "#ff5c4d" } */ };
+window.BTC5_CONFIG = window.BTC5_CONFIG || { brand: "BTC5", startBalance: 1000, colors: null /* e.g. { up: "#37d39a", down: "#ff5c4d" } */, pool: false /* true shows the Market/Pool switch */ };
 /* BTC5 market engine: pure functions, no DOM. */
 const Engine = (() => {
   const ROUND = 300;        // seconds per round
@@ -307,7 +307,7 @@ const Engine = (() => {
     get(k, d) { try { const v = localStorage.getItem('btc5.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('btc5.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
   };
-  const CFG = Object.assign({ brand: 'BTC5', startBalance: 1000, colors: null }, window.BTC5_CONFIG || {});
+  const CFG = Object.assign({ brand: 'BTC5', startBalance: 1000, colors: null, pool: false }, window.BTC5_CONFIG || {});
   const START_BALANCE = CFG.startBalance;
   const SIDES = ['up', 'down'];
   const NAME = { up: 'UP', down: 'DOWN' };
@@ -318,7 +318,7 @@ const Engine = (() => {
     amount: store.get('amount', 10),
     history: store.get('history', []),
     mode: 'instant', limitSide: null,
-    product: store.get('product', 'market'), pool: null,
+    product: CFG.pool ? store.get('product', 'market') : 'market', pool: null,
     feed: 'sim', feedName: 'Simulated price', feedState: 'ok',
     price: null, prevPrice: null, lastTickMs: 0, lastSec: 0,
     secs: [], variance: E.SIGMA_DEFAULT ** 2,
@@ -731,7 +731,7 @@ const Engine = (() => {
     render();
   }
   function setProduct(p) {
-    S.product = p === 'pool' ? 'pool' : 'market';
+    S.product = CFG.pool && p === 'pool' ? 'pool' : 'market';
     $('prodMarket').setAttribute('aria-pressed', String(S.product === 'market'));
     $('prodPool').setAttribute('aria-pressed', String(S.product === 'pool'));
     $('prodNote').textContent = S.product === 'pool'
@@ -872,6 +872,7 @@ const Engine = (() => {
   /* ---------- start ---------- */
   function init() {
     $('brand').textContent = CFG.brand;
+    if (!CFG.pool) { $('productBox').hidden = true; $('poolHelp').hidden = true; }
     if (CFG.colors) for (const k of ['up', 'down']) if (CFG.colors[k]) document.documentElement.style.setProperty('--' + k, CFG.colors[k]);
     $('upBtn').addEventListener('click', () => tapSide('up'));
     $('downBtn').addEventListener('click', () => tapSide('down'));
