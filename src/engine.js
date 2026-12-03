@@ -57,7 +57,38 @@ const Engine = (() => {
 
   const sigmaFrom = variance => Math.min(SIGMA_MAX, Math.max(SIGMA_MIN, Math.sqrt(variance)));
 
+  /* Practice order book. The house quote is the top of the book; the other resting orders are simulated.
+     Sizes come from a hash of (key, price), so a level keeps its size while the key stays the same. */
+  const BOOK_LEVELS = 5;
+  function hash01(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) / 4294967296;
+  }
+  function bookSide(top, dir, key, levels = BOOK_LEVELS) {
+    const out = [];
+    for (let i = 0; i < levels; i++) {
+      const price = r2(top + dir * 0.01 * i);
+      if (price < 0.01 || price > 0.99) break;
+      out.push({ price, shares: Math.round((60 + 340 * hash01(key + ':' + price.toFixed(2))) * (1 + 0.5 * i)), mine: 0 });
+    }
+    return out;
+  }
+  /* One side's book: asks (people selling, cheapest first) and bids (people buying, best first).
+     `mine` are the user's resting limit buys for this side ({price, amount}); they are real and join the bids. */
+  function book(sideQuote, key, mine = []) {
+    const asks = bookSide(sideQuote.ask, +1, key + ':a');
+    const bids = bookSide(sideQuote.bid, -1, key + ':b');
+    for (const o of mine) {
+      const shares = limitShares(o.amount, o.price);
+      const lvl = bids.find(b => Math.abs(b.price - o.price) < 1e-9);
+      if (lvl) { lvl.shares += shares; lvl.mine += shares; } else bids.push({ price: o.price, shares, mine: shares });
+    }
+    bids.sort((a, b) => b.price - a.price);
+    return { asks, bids, spread: r2(sideQuote.ask - sideQuote.bid) };
+  }
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

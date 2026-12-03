@@ -22,7 +22,8 @@
     secs: [], variance: E.SIGMA_DEFAULT ** 2,
     round: { start: null, open: null },
     positions: { up: null, down: null }, orders: [], results: [],
-    silent: false, orderSeq: 1
+    silent: false, orderSeq: 1,
+    trades: [], tradesDirty: true, crowdSeeded: false, bookSide: 'up'   // practice trade history (newest first) and the order book tab
   };
   if (!S.presets.includes(S.amount)) S.amount = S.presets[0];
 
@@ -31,6 +32,7 @@
   const usd0 = n => '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   const cents = p => Math.round(p * 100) + '¢';
   const clock = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clockS = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const signed = n => (n >= 0 ? '+' : '−') + usd(Math.abs(n));
 
   /* ---------- market state ---------- */
@@ -61,6 +63,32 @@
     const stake = Math.min(250, Math.max(2, Math.round(Math.exp(2.7 + 0.8 * gauss()))));
     S.pool[Math.random() < crowdLean() ? 'up' : 'down'] += stake;
   }
+  /* ---------- market mode: practice trade history with a simulated crowd ---------- */
+  const TRADE_RATE = 0.45, TRADES_KEPT = 30;   // simulated trades per second, rows kept
+  function logTrade(tr) {
+    S.trades.unshift(tr);
+    if (S.trades.length > TRADES_KEPT) S.trades.length = TRADES_KEPT;
+    S.tradesDirty = true;
+  }
+  function crowdTrade(tMs) {
+    const side = Math.random() < crowdLean() ? 'up' : 'down';
+    const kind = Math.random() < 0.75 ? 'buy' : 'sell';
+    const q = quotes()[side];
+    const amount = Math.min(500, Math.max(1, Math.round(Math.exp(2.6 + 0.9 * gauss()) * 100) / 100));
+    logTrade({ t: tMs, side, kind, price: kind === 'buy' ? q.ask : q.bid, amount, mine: false });
+  }
+  function marketCrowdTick(dt) {
+    if (S.product !== 'market' || S.price == null || S.round.start == null || locked()) return;
+    if (!S.crowdSeeded) {   // start the list with a few recent trades so it never starts empty
+      S.crowdSeeded = true;
+      const times = []; let t = Date.now();
+      for (let i = 0; i < 8; i++) { t -= 1500 + Math.random() * 2500; times.push(t); }
+      for (const tm of times.reverse()) crowdTrade(tm);   // oldest first, so the list ends up newest first
+      return;
+    }
+    if (Math.random() < TRADE_RATE * dt) crowdTrade(Date.now());
+  }
+
   function enterPool(side) {
     if (S.price == null) { say('Waiting for the first price.'); return; }
     if (!poolOpen()) { say(`Entries are closed for this round. The next round opens in ${Math.ceil(remaining())}s.`); return; }
@@ -146,6 +174,7 @@
     S.orders = S.orders.filter(o => {
       if (q[o.side].ask > o.price + 1e-9) return true;
       addPosition(o.side, E.limitShares(o.amount, o.price), o.amount);
+      logTrade({ t: Date.now(), side: o.side, kind: 'buy', price: o.price, amount: o.amount, mine: true });
       say(`Limit filled: ${NAME[o.side]} at ${cents(o.price)}, no fee.`);
       changed = true; return false;
     });
@@ -169,6 +198,7 @@
     const ask = quotes()[side].ask;
     const shares = E.instantShares(S.amount, ask);
     S.balance -= S.amount; addPosition(side, shares, S.amount);
+    logTrade({ t: Date.now(), side, kind: 'buy', price: ask, amount: S.amount, mine: true });
     say(`Bought ${NAME[side]}: ${usd0(S.amount)} at ${cents(ask)}. Wins ${usd(shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
     persist(); structure(); render();
   }
@@ -191,6 +221,7 @@
     S.balance += proceeds;
     S.history.unshift({ t: S.round.start, side, cost: pos.cost, payout: proceeds, sold: true });
     S.positions[side] = null;
+    logTrade({ t: Date.now(), side, kind: 'sell', price: bid, amount: proceeds, mine: true });
     say(`Sold ${NAME[side]} at ${cents(bid)} for ${usd(proceeds)} (${signed(proceeds - pos.cost)}).`);
     persist(); structure(); render();
   }
@@ -279,7 +310,51 @@
     fp.textContent = S.feedState === 'reconnecting' ? 'Reconnecting…' : S.feed === 'live' ? `Live · ${S.feedName}` : 'Simulated price';
     fp.dataset.feed = S.feedState === 'reconnecting' ? 'wait' : S.feed;
     $('feedNote').hidden = S.feed === 'live';
+    if (!isPool) { renderBook(q); renderTrades(); }
     drawChart();
+  }
+
+  /* ---------- order book and trade history (practice) ---------- */
+  function renderBook(q) {
+    const side = S.bookSide;
+    // Sizes stay put for 4 seconds at a time, so the book moves without flickering.
+    const key = `${S.round.start}:${side}:${Math.floor(nowSec() / 4)}`;
+    const mine = S.orders.filter(o => o.side === side);
+    const bk = E.book(q[side], key, mine);
+    const maxShares = Math.max(1, ...bk.asks.map(l => l.shares), ...bk.bids.map(l => l.shares));
+    const box = $('book'); box.textContent = '';
+    const head = el('div', 'book-row book-head');
+    head.append(el('span', null, 'Price'), el('span', null, 'Shares'), el('span', null, 'Total'));
+    box.append(head);
+    const row = (lvl, kind) => {
+      const r = el('div', 'book-row ' + kind + (lvl.mine ? ' mine' : ''));
+      const bar = el('i', 'book-bar'); bar.style.width = (lvl.shares / maxShares * 100).toFixed(1) + '%';
+      const px = el('span', 'book-px', cents(lvl.price));
+      if (lvl.mine) px.append(el('b', 'book-you', 'You'));
+      r.append(px, el('span', null, Math.round(lvl.shares).toLocaleString('en-US')), el('span', null, usd(lvl.shares * lvl.price)), bar);
+      return r;
+    };
+    box.append(el('div', 'book-split', 'Selling'));
+    for (const lvl of bk.asks.slice().reverse()) box.append(row(lvl, 'ask'));
+    const mid = el('div', 'book-mid');
+    mid.append(el('span', null, `Buy now ${cents(q[side].ask)}`), el('span', null, `Spread ${cents(bk.spread)}`), el('span', null, `Sell now ${cents(q[side].bid)}`));
+    box.append(mid, el('div', 'book-split', 'Buying'));
+    for (const lvl of bk.bids) box.append(row(lvl, 'bid'));
+    for (const s of SIDES) $('bookTab-' + s).setAttribute('aria-pressed', String(s === side));
+  }
+  function renderTrades() {
+    if (!S.tradesDirty) return;
+    S.tradesDirty = false;
+    const box = $('trades'); box.textContent = '';
+    if (!S.trades.length) { box.append(el('p', 'empty', 'Trades appear here as people buy and sell.')); return; }
+    for (const tr of S.trades.slice(0, 15)) {
+      const r = el('div', 'trade-row' + (tr.mine ? ' mine' : ''));
+      const who = el('span', 'trade-what');
+      who.append(el('span', 'tag ' + tr.side, NAME[tr.side]), ' ' + (tr.kind === 'buy' ? 'Buy' : 'Sell') + ' ' + cents(tr.price));
+      if (tr.mine) who.append(el('b', 'book-you', 'You'));
+      r.append(el('span', 'trade-time', clockS(tr.t)), who, el('span', 'trade-amt', usd(tr.amount)));
+      box.append(r);
+    }
   }
 
   /* ---------- rendering: lists that change only on events ---------- */
@@ -436,6 +511,7 @@
       ? 'Pool: everyone stakes into one pot during the first 2 minutes. Winners split it. No selling early.'
       : 'Market: buy UP or DOWN shares at live prices. Sell any time before the close.';
     $('modeWrap').hidden = S.product === 'pool';
+    $('bookSec').hidden = $('tradesSec').hidden = S.product === 'pool';
     $('limitRow').hidden = S.product === 'pool' || S.mode !== 'limit';
     S.limitSide = null; store.set('product', S.product);
     if (S.price != null) { structure(); render(); }
@@ -513,6 +589,7 @@
     refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
     S.feed = 'live'; S.feedName = src.name;
     S.secs = []; S.results = []; S.round = { start: null, open: null }; S.pool = null;
+    S.trades = []; S.tradesDirty = true; S.crowdSeeded = false;   // practice trades seen on the simulated price no longer apply
     S.price = null; S.prevPrice = null; S.lastSec = 0; S.lastTickMs = Date.now(); S.variance = E.SIGMA_DEFAULT ** 2;
     setInterval(() => { if (latestLive != null) { const p = latestLive; latestLive = null; ingest(p, Date.now()); } }, 200);
     backfill(src.name);
@@ -585,6 +662,7 @@
     $('resetBtn').addEventListener('click', resetBalance);
     $('prodMarket').addEventListener('click', () => setProduct('market'));
     $('prodPool').addEventListener('click', () => setProduct('pool'));
+    for (const s of SIDES) $('bookTab-' + s).addEventListener('click', () => { S.bookSide = s; render(); });
     window.addEventListener('resize', render);
 
     const saved = store.get('open', null);
@@ -596,7 +674,7 @@
     structure(); render();
     setInterval(() => {
       if (S.price == null) return;
-      crowdTick(0.25);
+      crowdTick(0.25); marketCrowdTick(0.25);
       if (S.feed === 'sim' || E.roundStart(nowSec()) === S.round.start) render();
       else if (Date.now() - S.lastTickMs > 1500) ingest(S.price, Date.now());
     }, 250);

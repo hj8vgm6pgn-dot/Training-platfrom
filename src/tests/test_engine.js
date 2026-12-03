@@ -26,3 +26,24 @@ near(E.poolPayout(100, 400, 1000) + E.poolPayout(300, 400, 1000), 970);
 near(E.poolMultiplier(400, 1000), 2.425); near(E.poolMultiplier(400, 1000, 100), 1100 * 0.97 / 500);
 assert.equal(E.poolPayout(50, 0, 1000), 0);
 console.log('pool tests passed');
+// order book: the house quote is the top of the book, levels step 1c away, sizes stable for the same key
+{
+  const q = E.quote(0.6).up, bk = E.book(q, 'r1:up:7');
+  assert.equal(bk.asks[0].price, q.ask); assert.equal(bk.bids[0].price, q.bid); near(bk.spread, q.ask - q.bid);
+  assert.equal(bk.asks.length, E.BOOK_LEVELS); assert.equal(bk.bids.length, E.BOOK_LEVELS);
+  for (let i = 1; i < bk.asks.length; i++) { near(bk.asks[i].price - bk.asks[i - 1].price, 0.01); near(bk.bids[i - 1].price - bk.bids[i].price, 0.01); }
+  for (const l of bk.asks.concat(bk.bids)) assert(l.shares > 0 && Number.isInteger(l.shares) && l.mine === 0);
+  assert.deepStrictEqual(E.book(q, 'r1:up:7'), bk);
+  assert.notDeepStrictEqual(E.book(q, 'r1:up:8').asks.map(l => l.shares), bk.asks.map(l => l.shares));
+  // near the edges the book stops at 1c and 99c instead of going past them
+  const edge = E.book({ ask: 0.98, bid: 0.02 }, 'k');
+  assert(edge.asks.every(l => l.price <= 0.99) && edge.bids.every(l => l.price >= 0.01));
+  assert.equal(edge.asks.length, 2); assert.equal(edge.bids.length, 2);
+  // the user's own limit buys join the bids: added to a matching level, or inserted in price order
+  const mine = E.book(q, 'r1:up:7', [{ price: q.bid, amount: 10 }, { price: 0.3, amount: 6 }]);
+  near(mine.bids[0].shares, bk.bids[0].shares + 10 / q.bid); near(mine.bids[0].mine, 10 / q.bid);
+  const low = mine.bids.find(l => l.price === 0.3); near(low.mine, 20); near(low.shares, 20);
+  for (let i = 1; i < mine.bids.length; i++) assert(mine.bids[i - 1].price > mine.bids[i].price);
+  for (let i = 0; i < 1000; i++) { const h = E.hash01('x' + i); assert(h >= 0 && h < 1); }
+}
+console.log('order book tests passed');

@@ -95,6 +95,22 @@ section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted)
 .chip-mark { font-size: 13px; line-height: 1; }
 .chip.up .chip-mark { color: var(--up); } .chip.down .chip-mark { color: var(--down); }
 .chip-time { font: 400 10px var(--font-num); color: var(--muted); }
+.seg.book-tabs { margin-bottom: 8px; }
+.book { font: 400 12.5px var(--font-num); }
+.book-row { position: relative; display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; padding: 5px 0; }
+.book-row > span { position: relative; z-index: 1; }
+.book-row > span + span { text-align: right; }
+.book-head { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.book-bar { position: absolute; top: 2px; bottom: 2px; right: 0; background: var(--raise); border-radius: 2px; }
+.book-row.ask .book-px { color: var(--muted); }
+.book-row.mine { font-weight: 600; }
+.book-you { margin-left: 6px; font: 800 9px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 4px; border-radius: 3px; background: var(--text); color: var(--bg); vertical-align: 1px; }
+.book-mid { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 500 12px var(--font-num); color: var(--text); }
+.book-split { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding: 6px 0 2px; }
+.trade-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font: 400 12.5px var(--font-num); }
+.trade-row.mine { font-weight: 600; }
+.trade-time { color: var(--muted); font-size: 11.5px; }
+.trade-amt { text-align: right; }
 details { border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 details dl { margin: 12px 0; display: grid; gap: 10px; }
@@ -185,6 +201,22 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
       <div class="rows" id="history"></div>
     </section>
 
+    <section aria-labelledby="h-book" id="bookSec">
+      <h2 class="label" id="h-book"><span>Order book</span><span>practice</span></h2>
+      <div class="seg book-tabs" role="group" aria-label="Order book side">
+        <button type="button" id="bookTab-up" aria-pressed="true">UP</button>
+        <button type="button" id="bookTab-down" aria-pressed="false">DOWN</button>
+      </div>
+      <div class="book" id="book"></div>
+      <p class="note">Other people's orders here are simulated for practice. Your waiting limit orders are real and marked You.</p>
+    </section>
+
+    <section aria-labelledby="h-trades" id="tradesSec">
+      <h2 class="label" id="h-trades"><span>Trade history</span><span>practice · newest first</span></h2>
+      <div id="trades"></div>
+      <p class="note">Other people's trades are simulated for practice. Yours are marked You.</p>
+    </section>
+
     <details>
       <summary>How it works</summary>
       <dl>
@@ -192,6 +224,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Shares pay $1</dt><dd>The number on each button is the price of one share. A winning share pays $1 and a losing share pays nothing, so 40¢ means roughly a 40% chance. Prices move with Bitcoin and with the time left.</dd></div>
         <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
         <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
+        <div><dt>Order book and trade history</dt><dd>The order book shows prices people are waiting to sell at (top) and buy at (bottom), and trade history shows the latest trades. This is practice, so everyone else in them is simulated around the app's prices. Your own limit orders and trades are real and marked You.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>
@@ -295,8 +328,39 @@ const Engine = (() => {
 
   const sigmaFrom = variance => Math.min(SIGMA_MAX, Math.max(SIGMA_MIN, Math.sqrt(variance)));
 
+  /* Practice order book. The house quote is the top of the book; the other resting orders are simulated.
+     Sizes come from a hash of (key, price), so a level keeps its size while the key stays the same. */
+  const BOOK_LEVELS = 5;
+  function hash01(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) / 4294967296;
+  }
+  function bookSide(top, dir, key, levels = BOOK_LEVELS) {
+    const out = [];
+    for (let i = 0; i < levels; i++) {
+      const price = r2(top + dir * 0.01 * i);
+      if (price < 0.01 || price > 0.99) break;
+      out.push({ price, shares: Math.round((60 + 340 * hash01(key + ':' + price.toFixed(2))) * (1 + 0.5 * i)), mine: 0 });
+    }
+    return out;
+  }
+  /* One side's book: asks (people selling, cheapest first) and bids (people buying, best first).
+     `mine` are the user's resting limit buys for this side ({price, amount}); they are real and join the bids. */
+  function book(sideQuote, key, mine = []) {
+    const asks = bookSide(sideQuote.ask, +1, key + ':a');
+    const bids = bookSide(sideQuote.bid, -1, key + ':b');
+    for (const o of mine) {
+      const shares = limitShares(o.amount, o.price);
+      const lvl = bids.find(b => Math.abs(b.price - o.price) < 1e-9);
+      if (lvl) { lvl.shares += shares; lvl.mine += shares; } else bids.push({ price: o.price, shares, mine: shares });
+    }
+    bids.sort((a, b) => b.price - a.price);
+    return { asks, bids, spread: r2(sideQuote.ask - sideQuote.bid) };
+  }
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book };
 })();
 
 
@@ -324,7 +388,8 @@ const Engine = (() => {
     secs: [], variance: E.SIGMA_DEFAULT ** 2,
     round: { start: null, open: null },
     positions: { up: null, down: null }, orders: [], results: [],
-    silent: false, orderSeq: 1
+    silent: false, orderSeq: 1,
+    trades: [], tradesDirty: true, crowdSeeded: false, bookSide: 'up'   // practice trade history (newest first) and the order book tab
   };
   if (!S.presets.includes(S.amount)) S.amount = S.presets[0];
 
@@ -333,6 +398,7 @@ const Engine = (() => {
   const usd0 = n => '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   const cents = p => Math.round(p * 100) + '¢';
   const clock = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clockS = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const signed = n => (n >= 0 ? '+' : '−') + usd(Math.abs(n));
 
   /* ---------- market state ---------- */
@@ -363,6 +429,32 @@ const Engine = (() => {
     const stake = Math.min(250, Math.max(2, Math.round(Math.exp(2.7 + 0.8 * gauss()))));
     S.pool[Math.random() < crowdLean() ? 'up' : 'down'] += stake;
   }
+  /* ---------- market mode: practice trade history with a simulated crowd ---------- */
+  const TRADE_RATE = 0.45, TRADES_KEPT = 30;   // simulated trades per second, rows kept
+  function logTrade(tr) {
+    S.trades.unshift(tr);
+    if (S.trades.length > TRADES_KEPT) S.trades.length = TRADES_KEPT;
+    S.tradesDirty = true;
+  }
+  function crowdTrade(tMs) {
+    const side = Math.random() < crowdLean() ? 'up' : 'down';
+    const kind = Math.random() < 0.75 ? 'buy' : 'sell';
+    const q = quotes()[side];
+    const amount = Math.min(500, Math.max(1, Math.round(Math.exp(2.6 + 0.9 * gauss()) * 100) / 100));
+    logTrade({ t: tMs, side, kind, price: kind === 'buy' ? q.ask : q.bid, amount, mine: false });
+  }
+  function marketCrowdTick(dt) {
+    if (S.product !== 'market' || S.price == null || S.round.start == null || locked()) return;
+    if (!S.crowdSeeded) {   // start the list with a few recent trades so it never starts empty
+      S.crowdSeeded = true;
+      const times = []; let t = Date.now();
+      for (let i = 0; i < 8; i++) { t -= 1500 + Math.random() * 2500; times.push(t); }
+      for (const tm of times.reverse()) crowdTrade(tm);   // oldest first, so the list ends up newest first
+      return;
+    }
+    if (Math.random() < TRADE_RATE * dt) crowdTrade(Date.now());
+  }
+
   function enterPool(side) {
     if (S.price == null) { say('Waiting for the first price.'); return; }
     if (!poolOpen()) { say(`Entries are closed for this round. The next round opens in ${Math.ceil(remaining())}s.`); return; }
@@ -448,6 +540,7 @@ const Engine = (() => {
     S.orders = S.orders.filter(o => {
       if (q[o.side].ask > o.price + 1e-9) return true;
       addPosition(o.side, E.limitShares(o.amount, o.price), o.amount);
+      logTrade({ t: Date.now(), side: o.side, kind: 'buy', price: o.price, amount: o.amount, mine: true });
       say(`Limit filled: ${NAME[o.side]} at ${cents(o.price)}, no fee.`);
       changed = true; return false;
     });
@@ -471,6 +564,7 @@ const Engine = (() => {
     const ask = quotes()[side].ask;
     const shares = E.instantShares(S.amount, ask);
     S.balance -= S.amount; addPosition(side, shares, S.amount);
+    logTrade({ t: Date.now(), side, kind: 'buy', price: ask, amount: S.amount, mine: true });
     say(`Bought ${NAME[side]}: ${usd0(S.amount)} at ${cents(ask)}. Wins ${usd(shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
     persist(); structure(); render();
   }
@@ -493,6 +587,7 @@ const Engine = (() => {
     S.balance += proceeds;
     S.history.unshift({ t: S.round.start, side, cost: pos.cost, payout: proceeds, sold: true });
     S.positions[side] = null;
+    logTrade({ t: Date.now(), side, kind: 'sell', price: bid, amount: proceeds, mine: true });
     say(`Sold ${NAME[side]} at ${cents(bid)} for ${usd(proceeds)} (${signed(proceeds - pos.cost)}).`);
     persist(); structure(); render();
   }
@@ -581,7 +676,51 @@ const Engine = (() => {
     fp.textContent = S.feedState === 'reconnecting' ? 'Reconnecting…' : S.feed === 'live' ? `Live · ${S.feedName}` : 'Simulated price';
     fp.dataset.feed = S.feedState === 'reconnecting' ? 'wait' : S.feed;
     $('feedNote').hidden = S.feed === 'live';
+    if (!isPool) { renderBook(q); renderTrades(); }
     drawChart();
+  }
+
+  /* ---------- order book and trade history (practice) ---------- */
+  function renderBook(q) {
+    const side = S.bookSide;
+    // Sizes stay put for 4 seconds at a time, so the book moves without flickering.
+    const key = `${S.round.start}:${side}:${Math.floor(nowSec() / 4)}`;
+    const mine = S.orders.filter(o => o.side === side);
+    const bk = E.book(q[side], key, mine);
+    const maxShares = Math.max(1, ...bk.asks.map(l => l.shares), ...bk.bids.map(l => l.shares));
+    const box = $('book'); box.textContent = '';
+    const head = el('div', 'book-row book-head');
+    head.append(el('span', null, 'Price'), el('span', null, 'Shares'), el('span', null, 'Total'));
+    box.append(head);
+    const row = (lvl, kind) => {
+      const r = el('div', 'book-row ' + kind + (lvl.mine ? ' mine' : ''));
+      const bar = el('i', 'book-bar'); bar.style.width = (lvl.shares / maxShares * 100).toFixed(1) + '%';
+      const px = el('span', 'book-px', cents(lvl.price));
+      if (lvl.mine) px.append(el('b', 'book-you', 'You'));
+      r.append(px, el('span', null, Math.round(lvl.shares).toLocaleString('en-US')), el('span', null, usd(lvl.shares * lvl.price)), bar);
+      return r;
+    };
+    box.append(el('div', 'book-split', 'Selling'));
+    for (const lvl of bk.asks.slice().reverse()) box.append(row(lvl, 'ask'));
+    const mid = el('div', 'book-mid');
+    mid.append(el('span', null, `Buy now ${cents(q[side].ask)}`), el('span', null, `Spread ${cents(bk.spread)}`), el('span', null, `Sell now ${cents(q[side].bid)}`));
+    box.append(mid, el('div', 'book-split', 'Buying'));
+    for (const lvl of bk.bids) box.append(row(lvl, 'bid'));
+    for (const s of SIDES) $('bookTab-' + s).setAttribute('aria-pressed', String(s === side));
+  }
+  function renderTrades() {
+    if (!S.tradesDirty) return;
+    S.tradesDirty = false;
+    const box = $('trades'); box.textContent = '';
+    if (!S.trades.length) { box.append(el('p', 'empty', 'Trades appear here as people buy and sell.')); return; }
+    for (const tr of S.trades.slice(0, 15)) {
+      const r = el('div', 'trade-row' + (tr.mine ? ' mine' : ''));
+      const who = el('span', 'trade-what');
+      who.append(el('span', 'tag ' + tr.side, NAME[tr.side]), ' ' + (tr.kind === 'buy' ? 'Buy' : 'Sell') + ' ' + cents(tr.price));
+      if (tr.mine) who.append(el('b', 'book-you', 'You'));
+      r.append(el('span', 'trade-time', clockS(tr.t)), who, el('span', 'trade-amt', usd(tr.amount)));
+      box.append(r);
+    }
   }
 
   /* ---------- rendering: lists that change only on events ---------- */
@@ -738,6 +877,7 @@ const Engine = (() => {
       ? 'Pool: everyone stakes into one pot during the first 2 minutes. Winners split it. No selling early.'
       : 'Market: buy UP or DOWN shares at live prices. Sell any time before the close.';
     $('modeWrap').hidden = S.product === 'pool';
+    $('bookSec').hidden = $('tradesSec').hidden = S.product === 'pool';
     $('limitRow').hidden = S.product === 'pool' || S.mode !== 'limit';
     S.limitSide = null; store.set('product', S.product);
     if (S.price != null) { structure(); render(); }
@@ -815,6 +955,7 @@ const Engine = (() => {
     refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
     S.feed = 'live'; S.feedName = src.name;
     S.secs = []; S.results = []; S.round = { start: null, open: null }; S.pool = null;
+    S.trades = []; S.tradesDirty = true; S.crowdSeeded = false;   // practice trades seen on the simulated price no longer apply
     S.price = null; S.prevPrice = null; S.lastSec = 0; S.lastTickMs = Date.now(); S.variance = E.SIGMA_DEFAULT ** 2;
     setInterval(() => { if (latestLive != null) { const p = latestLive; latestLive = null; ingest(p, Date.now()); } }, 200);
     backfill(src.name);
@@ -887,6 +1028,7 @@ const Engine = (() => {
     $('resetBtn').addEventListener('click', resetBalance);
     $('prodMarket').addEventListener('click', () => setProduct('market'));
     $('prodPool').addEventListener('click', () => setProduct('pool'));
+    for (const s of SIDES) $('bookTab-' + s).addEventListener('click', () => { S.bookSide = s; render(); });
     window.addEventListener('resize', render);
 
     const saved = store.get('open', null);
@@ -898,7 +1040,7 @@ const Engine = (() => {
     structure(); render();
     setInterval(() => {
       if (S.price == null) return;
-      crowdTick(0.25);
+      crowdTick(0.25); marketCrowdTick(0.25);
       if (S.feed === 'sim' || E.roundStart(nowSec()) === S.round.start) render();
       else if (Date.now() - S.lastTickMs > 1500) ingest(S.price, Date.now());
     }, 250);

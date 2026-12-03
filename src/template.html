@@ -95,6 +95,22 @@ section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted)
 .chip-mark { font-size: 13px; line-height: 1; }
 .chip.up .chip-mark { color: var(--up); } .chip.down .chip-mark { color: var(--down); }
 .chip-time { font: 400 10px var(--font-num); color: var(--muted); }
+.seg.book-tabs { margin-bottom: 8px; }
+.book { font: 400 12.5px var(--font-num); }
+.book-row { position: relative; display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 8px; padding: 5px 0; }
+.book-row > span { position: relative; z-index: 1; }
+.book-row > span + span { text-align: right; }
+.book-head { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.book-bar { position: absolute; top: 2px; bottom: 2px; right: 0; background: var(--raise); border-radius: 2px; }
+.book-row.ask .book-px { color: var(--muted); }
+.book-row.mine { font-weight: 600; }
+.book-you { margin-left: 6px; font: 800 9px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 4px; border-radius: 3px; background: var(--text); color: var(--bg); vertical-align: 1px; }
+.book-mid { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 500 12px var(--font-num); color: var(--text); }
+.book-split { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding: 6px 0 2px; }
+.trade-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font: 400 12.5px var(--font-num); }
+.trade-row.mine { font-weight: 600; }
+.trade-time { color: var(--muted); font-size: 11.5px; }
+.trade-amt { text-align: right; }
 details { border-top: 1px solid var(--line); padding-top: 12px; }
 summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 details dl { margin: 12px 0; display: grid; gap: 10px; }
@@ -185,6 +201,22 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
       <div class="rows" id="history"></div>
     </section>
 
+    <section aria-labelledby="h-book" id="bookSec">
+      <h2 class="label" id="h-book"><span>Order book</span><span>practice</span></h2>
+      <div class="seg book-tabs" role="group" aria-label="Order book side">
+        <button type="button" id="bookTab-up" aria-pressed="true">UP</button>
+        <button type="button" id="bookTab-down" aria-pressed="false">DOWN</button>
+      </div>
+      <div class="book" id="book"></div>
+      <p class="note">Other people's orders here are simulated for practice. Your waiting limit orders are real and marked You.</p>
+    </section>
+
+    <section aria-labelledby="h-trades" id="tradesSec">
+      <h2 class="label" id="h-trades"><span>Trade history</span><span>practice · newest first</span></h2>
+      <div id="trades"></div>
+      <p class="note">Other people's trades are simulated for practice. Yours are marked You.</p>
+    </section>
+
     <details>
       <summary>How it works</summary>
       <dl>
@@ -192,6 +224,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Shares pay $1</dt><dd>The number on each button is the price of one share. A winning share pays $1 and a losing share pays nothing, so 40¢ means roughly a 40% chance. Prices move with Bitcoin and with the time left.</dd></div>
         <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
         <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
+        <div><dt>Order book and trade history</dt><dd>The order book shows prices people are waiting to sell at (top) and buy at (bottom), and trade history shows the latest trades. This is practice, so everyone else in them is simulated around the app's prices. Your own limit orders and trades are real and marked You.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>

@@ -9,12 +9,16 @@ async def main():
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
         page = await ctx.new_page(); errs = []
         page.on('pageerror', lambda e: errs.append(str(e)))
+        # Keep the test on the simulated price: if a live exchange connected mid-test, the app would
+        # (correctly) return every practice trade made on the simulated price and the checks would break.
+        await page.add_init_script("window.WebSocket = class { constructor() { setTimeout(() => this.onerror && this.onerror(), 0); } send() {} close() {} };")
         await page.clock.install()
         # Pool is hidden unless the partner config turns it on (see CLAUDE.md), so turn it on for this test.
         await page.add_init_script('window.BTC5_CONFIG = { pool: true };')
         await page.goto(pathlib.Path(page_path).resolve().as_uri()); await page.clock.run_for(1000)
         t = lambda sel: page.inner_text(sel)
         await page.click('#prodPool')
+        assert await page.is_hidden('#bookSec') and await page.is_hidden('#tradesSec'), 'book should hide in Pool mode'
         # move to the start of the next round so entries are open
         cd = await t('#countdown'); m, s = (cd.split(':') + ['0'])[:2] if ':' in cd else ('0', '5')
         await page.clock.run_for((int(m) * 60 + int(s) + 3) * 1000)
@@ -31,6 +35,7 @@ async def main():
         print('settled: bal', await t('#balance'), await t('#inPlay'), '|', await t('#histSummary'), '|', (await t('#history')).replace('\n', ' ')[:150])
         await page.click('#prodMarket'); await page.clock.run_for(500)
         print('market again:', await t('#upPx'), await t('#upWin'), '| modeWrap hidden', await page.is_hidden('#modeWrap'))
+        assert not await page.is_hidden('#bookSec') and not await page.is_hidden('#tradesSec'), 'book should show in Market mode'
         await page.reload(); await page.clock.run_for(800)
         print('reload: product pool pressed =', await page.get_attribute('#prodPool', 'aria-pressed'), '| bal', await t('#balance'))
         print('errors', errs); await b.close()

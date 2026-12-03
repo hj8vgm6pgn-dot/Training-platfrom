@@ -13,7 +13,7 @@ Practice only. Nothing takes deposits.
 
 - `index.html`, `manifest.webmanifest`, `icon-*.png`: the built site. Vercel deploys `main` to
   btc5training.vercel.app within about a minute of a push. **Do not hand-edit `index.html`**; edit `src/` and rebuild.
-- `src/engine.js`: pure market maths (fair price, quotes, fees, settlement, pool payout). No DOM.
+- `src/engine.js`: pure market maths (fair price, quotes, fees, settlement, pool payout, practice order book). No DOM.
 - `src/app.js`: state, price feeds, trading actions, rendering.
 - `src/template.html`: markup and CSS; `/*ENGINE*/` and `/*APP*/` are replaced at build time.
 - `src/build.py`: `python3 src/build.py` writes `index.html` and `app/www/index.html`.
@@ -21,7 +21,8 @@ Practice only. Nothing takes deposits.
 - `src/tests/smoke*.py`: Playwright smoke tests (phone viewport, fake clock). Paths are passed as arguments:
   `python3 src/tests/smoke.py /abs/path/index.html /tmp/shot.png`. They use Chrome at `/usr/bin/google-chrome`
   (or `CHROME_PATH`) when it exists, otherwise Playwright's own Chromium (`python -m playwright install chromium`).
-  `smoke_pool.py` turns Pool on itself via `BTC5_CONFIG`. On the owner's Windows PC (Node.js, Python 3.12 and
+  `smoke_pool.py` turns Pool on itself via `BTC5_CONFIG`. Both stub out `WebSocket` so the page stays on the
+  simulated price (a live connection mid-test refunds the practice trades and broke the checks). On the owner's Windows PC (Node.js, Python 3.12 and
   Playwright are installed) run them as `PYTHONIOENCODING=utf-8 python src/tests/smoke.py ...` so the "−" sign prints.
 - `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
@@ -41,6 +42,12 @@ Practice only. Nothing takes deposits.
   four one-tap amounts plus Edit, an Instant/Limit selector above UP, all pinned at the bottom.
 - Price feed: Binance websocket first, Coinbase second, simulated fallback clearly labelled "Simulated price".
   Binance was confirmed working on the live site. The Coinbase path has never been exercised.
+- **Order book and trade history (Market mode, added 3 Dec 2026 at the owner's request, practice only).** Shown at
+  the bottom, after "Your trades". The book (UP/DOWN tabs) puts the house quote at the top of each side and fills
+  5 levels each way with simulated sizes (`Engine.book`, sizes stable for 4 s). The user's own waiting limit orders
+  are real bids marked You. Trade history mixes simulated crowd trades (about 1 every 2 s, none in the last 5 s)
+  with the user's real buys, fills and sales (marked You); it is kept in memory only. Both are labelled "practice"
+  and hidden in Pool mode. A real order book (players trading with each other) needs the paused backend.
 - Balance, presets and history are stored in the browser's localStorage only.
 - `window.BTC5_CONFIG` (brand, starting balance, colours, pool) is the rebranding seam for a partner.
 
