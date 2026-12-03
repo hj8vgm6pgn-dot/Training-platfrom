@@ -75,6 +75,21 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; f
 .beat { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .beat .num { color: var(--text); }
 #chart { width: 100%; height: 190px; display: block; }
+#oddsBox { margin-top: -8px; }
+.odds-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 2px; }
+#oddsNow { font-size: 12.5px; font-weight: 500; }
+#odds { width: 100%; height: 64px; display: block; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.stat { border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stat-val { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner { position: fixed; z-index: 20; left: 50%; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); width: min(calc(100% - 32px), 420px); background: var(--raise); border: 2px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); cursor: pointer; animation: pop 0.25s ease-out; }
+.banner[data-result="up"] { border-color: var(--up); } .banner[data-result="down"] { border-color: var(--down); }
+.banner b { font-size: 26px; font-weight: 800; letter-spacing: 0.03em; }
+.banner[data-result="up"] b { color: var(--up); } .banner[data-result="down"] b { color: var(--down); }
+#bannerResult { font-size: 17px; font-weight: 600; }
+#bannerSub { font-size: 12px; color: var(--muted); }
+.banner small { font-size: 11px; color: var(--muted); }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, -8px); } }
 .note { margin: 0; font-size: 12px; color: var(--muted); }
 
 section h2 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -151,7 +166,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 #editForm input { width: 100%; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 8px 6px; font: 500 13px var(--font-num); }
 #editForm button { background: var(--text); color: var(--bg); border: 0; border-radius: 4px; padding: 0 12px; font-weight: 700; font-size: 12px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .side:active:not(:disabled) { transform: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .banner { animation: none; } .side:active:not(:disabled) { transform: none; } }
 </style>
 </head>
 <body>
@@ -160,6 +175,10 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
     <div class="brand"><b id="brand">BTC5</b><span class="pill" id="feed" data-feed="sim">Simulated price</span></div>
     <div class="wallet"><span class="num" id="balance">$1,000.00</span><small id="inPlay">Practice money</small></div>
   </header>
+
+  <div class="banner" id="roundBanner" role="status" aria-live="polite" hidden>
+    <b id="bannerTitle"></b><span class="num" id="bannerResult"></span><span class="num" id="bannerSub"></span><small>Tap to close</small>
+  </div>
 
   <main>
     <div class="product" id="productBox">
@@ -184,6 +203,10 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
     </div>
 
     <canvas id="chart" role="img" aria-label="Bitcoin price during this round against the price to beat"></canvas>
+    <div id="oddsBox">
+      <div class="odds-head"><span class="label">UP chance this round</span><span class="num" id="oddsNow" data-side="up"></span></div>
+      <canvas id="odds" role="img" aria-label="Chance of UP during this round"></canvas>
+    </div>
     <p class="note" id="feedNote">Live prices are not reachable right now, so the price shown is simulated. Results here do not reflect the real market.</p>
 
     <section aria-labelledby="h-pos">
@@ -198,6 +221,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 
     <section aria-labelledby="h-hist">
       <h2 class="label" id="h-hist"><span>Your trades</span><span id="histSummary"></span></h2>
+      <div class="stats" id="stats" hidden></div>
       <div class="rows" id="history"></div>
     </section>
 
@@ -225,6 +249,8 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
         <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
         <div><dt>Order book and trade history</dt><dd>The order book shows prices people are waiting to sell at (top) and buy at (bottom), and trade history shows the latest trades. This is practice, so everyone else in them is simulated around the app's prices. Your own limit orders and trades are real and marked You.</dd></div>
+        <div><dt>UP chance</dt><dd>The line under the chart shows how likely UP looked through the round, from the same model that sets the prices. The dashed line is 50%.</dd></div>
+        <div><dt>Your stats</dt><dd>Profit, win rate and best streak count your settled trades (your last 500). A position sold early at a profit counts as a win. Money returned to you is not counted. Resetting the practice balance clears them.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>

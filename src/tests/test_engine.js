@@ -47,3 +47,20 @@ console.log('pool tests passed');
   for (let i = 0; i < 1000; i++) { const h = E.hash01('x' + i); assert(h >= 0 && h < 1); }
 }
 console.log('order book tests passed');
+// player stats: oldest-first streaks, voided rounds skipped, sold-early profit counts as a win
+{
+  const h = [ // newest first
+    { cost: 10, payout: 0 },                  // loss (newest)
+    { cost: 10, payout: 19.8 },               // win
+    { cost: 10, payout: 10, voided: true },   // returned: ignored
+    { cost: 10, payout: 12, sold: true },     // win
+    { cost: 10, payout: 19.8 },               // win
+    { cost: 10, payout: 0 },                  // loss (oldest)
+  ];
+  const st = E.stats(h);
+  assert.equal(st.trades, 5); assert.equal(st.wins, 3); near(st.winRate, 0.6);
+  near(st.net, -10 + 9.8 + 2 + 9.8 - 10); assert.equal(st.bestStreak, 3); assert.equal(st.streak, 0);
+  assert.deepStrictEqual(E.stats([]), { trades: 0, wins: 0, winRate: 0, net: 0, bestStreak: 0, streak: 0 });
+  assert.equal(E.stats([{ cost: 5, payout: 9 }, { cost: 5, payout: 9 }]).streak, 2);
+}
+console.log('stats tests passed');

@@ -48,6 +48,13 @@ Practice only. Nothing takes deposits.
   are real bids marked You. Trade history mixes simulated crowd trades (about 1 every 2 s, none in the last 5 s)
   with the user's real buys, fills and sales (marked You); it is kept in memory only. Both are labelled "practice"
   and hidden in Pool mode. A real order book (players trading with each other) needs the paused backend.
+- **Stats, round-end banner and UP-chance line (added 3 Dec 2026 at the owner's request).** "Your trades" shows
+  Profit, Win rate and Best streak (`Engine.stats` over settled history; history now keeps 500 entries; a profitable
+  early sale counts as a win, returned money does not count). When a round the user was in closes, a banner shows
+  the winner and their result (tap to close, gone after 6 s) and the phone vibrates: the iPhone app uses the
+  `@capacitor/haptics` plugin (added to `app/package.json`), Android browsers use `navigator.vibrate`, iPhone Safari
+  cannot vibrate. Under the price chart, "UP chance this round" plots the model's UP probability through the round
+  (market mode only).
 - Balance, presets and history are stored in the browser's localStorage only.
 - `window.BTC5_CONFIG` (brand, starting balance, colours, pool) is the rebranding seam for a partner.
 

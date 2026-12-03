@@ -18,7 +18,7 @@ async def main():
         await page.goto(pathlib.Path(page_path).resolve().as_uri()); await page.clock.run_for(1000)
         t = lambda sel: page.inner_text(sel)
         await page.click('#prodPool')
-        assert await page.is_hidden('#bookSec') and await page.is_hidden('#tradesSec'), 'book should hide in Pool mode'
+        assert await page.is_hidden('#bookSec') and await page.is_hidden('#tradesSec') and await page.is_hidden('#oddsBox'), 'book should hide in Pool mode'
         # move to the start of the next round so entries are open
         cd = await t('#countdown'); m, s = (cd.split(':') + ['0'])[:2] if ':' in cd else ('0', '5')
         await page.clock.run_for((int(m) * 60 + int(s) + 3) * 1000)
@@ -35,7 +35,7 @@ async def main():
         print('settled: bal', await t('#balance'), await t('#inPlay'), '|', await t('#histSummary'), '|', (await t('#history')).replace('\n', ' ')[:150])
         await page.click('#prodMarket'); await page.clock.run_for(500)
         print('market again:', await t('#upPx'), await t('#upWin'), '| modeWrap hidden', await page.is_hidden('#modeWrap'))
-        assert not await page.is_hidden('#bookSec') and not await page.is_hidden('#tradesSec'), 'book should show in Market mode'
+        assert not await page.is_hidden('#bookSec') and not await page.is_hidden('#tradesSec') and not await page.is_hidden('#oddsBox'), 'book should show in Market mode'
         await page.reload(); await page.clock.run_for(800)
         print('reload: product pool pressed =', await page.get_attribute('#prodPool', 'aria-pressed'), '| bal', await t('#balance'))
         print('errors', errs); await b.close()

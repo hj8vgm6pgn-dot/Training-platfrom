@@ -88,7 +88,21 @@ const Engine = (() => {
     return { asks, bids, spread: r2(sideQuote.ask - sideQuote.bid) };
   }
 
+  /* Player stats from settled history (newest first, as the app stores it). Returned money is not a trade.
+     A trade is a win when it paid back more than it cost, including positions sold early at a profit. */
+  function stats(history) {
+    let trades = 0, wins = 0, net = 0, best = 0, run = 0;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      if (h.voided) continue;
+      const pl = h.payout - h.cost;
+      trades++; net += pl;
+      if (pl > 0) { wins++; run++; if (run > best) best = run; } else run = 0;
+    }
+    return { trades, wins, winRate: trades ? wins / trades : 0, net: r2(net), bestStreak: best, streak: run };
+  }
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

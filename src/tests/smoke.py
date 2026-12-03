@@ -44,7 +44,19 @@ async def main():
         # the DOWN tab has no limit order of ours (scrolls to the bottom, so it runs after the Sell tap)
         await page.click('#bookTab-down'); assert await page.locator('#book .book-row.mine').count() == 0
         await page.click('#bookTab-up'); assert await page.locator('#book .book-row.mine').count() == 1
-        await page.clock.run_for(305000)
+        # odds line under the chart shows the current UP chance
+        odds = await t('#oddsNow'); print('odds', odds)
+        assert odds.startswith('UP ') and odds.endswith('%'), 'UP chance missing'
+        # run to just after the close: the result banner appears (we hold an UP position)
+        cd = await t('#countdown'); m, sec = cd.split(':'); left = (int(m) * 60 + int(sec)) * 1000
+        await page.clock.run_for(left + 2000)
+        assert await page.is_visible('#roundBanner'), 'round-end banner missing'
+        print('banner', (await t('#roundBanner')).replace('\n', ' | '))
+        await page.screenshot(path=shot.replace('.png', '-banner.png'), animations='disabled')
+        await page.click('#roundBanner'); assert not await page.is_visible('#roundBanner'), 'banner did not close on tap'
+        await page.clock.run_for(max(0, 305000 - left - 2000))
+        stats = await t('#stats'); print('stats', stats.replace('\n', ' '))
+        assert 'win rate' in stats.lower() and 'best streak' in stats.lower(), 'stats missing'
         print('after round: bal', await t('#balance'), await t('#inPlay'), '| msg', await t('#tradeMsg'))
         print('history rows', await page.locator('#history .row').count(), '|', await t('#histSummary'), '| pos:', await t('#positions'))
         await page.reload(); await page.clock.run_for(1000)

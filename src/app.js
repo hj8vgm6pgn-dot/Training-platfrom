@@ -100,7 +100,7 @@
 
   function persist() {
     store.set('balance', S.balance); store.set('presets', S.presets);
-    store.set('amount', S.amount); store.set('history', S.history.slice(0, 40));
+    store.set('amount', S.amount); store.set('history', S.history.slice(0, 500));
     store.set('product', S.product);
     store.set('open', { start: S.round.start, feed: S.feed, positions: S.positions, orders: S.orders, pool: S.pool });
   }
@@ -120,7 +120,7 @@
     if (sec > S.lastSec) {
       const last = S.secs[S.secs.length - 1];
       if (last) S.variance = E.nextVariance(S.variance, last.p, price);
-      S.secs.push({ t: sec, p: price });
+      S.secs.push({ t: sec, p: price, u: E.fairUp(price, S.round.open, E.sigmaFrom(S.variance), S.round.start + E.ROUND - sec) });
       if (S.secs.length > 1500) S.secs.splice(0, S.secs.length - 1500);
       S.lastSec = sec;
     }
@@ -163,7 +163,10 @@
     if (S.silent) return;
     S.limitSide = null;
     if (voided && (had || hadOrders)) say('Prices paused while this page was in the background. That round was cancelled and your money returned.');
-    else if (had) say(`Round closed ${NAME[result]}. ${payout - cost >= 0 ? 'You won ' + usd(payout - cost) : 'You lost ' + usd(cost - payout)}.`, payout - cost >= 0 ? 'up' : 'down');
+    else if (had) {
+      say(`Round closed ${NAME[result]}. ${payout - cost >= 0 ? 'You won ' + usd(payout - cost) : 'You lost ' + usd(cost - payout)}.`, payout - cost >= 0 ? 'up' : 'down');
+      roundBanner(result, payout - cost, open, close);
+    }
     else if (hadOrders) say(`Round closed ${NAME[result]}. Unfilled limit orders were returned.`);
     persist(); structure();
   }
@@ -241,7 +244,29 @@
   }
 
   /* ---------- messages ---------- */
-  let sayTimer = null;
+  let sayTimer = null, bannerTimer = null;
+  /* Big result card when a round you were in closes; tap to close, or it goes after 6 seconds. */
+  function roundBanner(result, net, open, close) {
+    const b = $('roundBanner');
+    b.dataset.result = result;
+    $('bannerTitle').textContent = `${NAME[result]} won`;
+    const r = $('bannerResult');
+    r.textContent = net > 0.005 ? `You won ${usd(net)}` : net < -0.005 ? `You lost ${usd(-net)}` : 'You broke even';
+    r.dataset.side = net >= 0 ? 'up' : 'down';
+    $('bannerSub').textContent = `Closed at ${usd(close)} · price to beat ${usd(open)}`;
+    b.hidden = false;
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 6000);
+    buzz(net >= 0);
+  }
+  /* Vibration: the iPhone app uses Capacitor's Haptics plugin; Android browsers use navigator.vibrate;
+     elsewhere (iPhone Safari, desktop) it does nothing. */
+  function buzz(won) {
+    try {
+      const H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+      if (H) { Promise.resolve(H.notification({ type: won ? 'SUCCESS' : 'ERROR' })).catch(() => {}); return; }
+      if (navigator.vibrate) navigator.vibrate(won ? [60, 60, 60] : 250);
+    } catch (e) { /* no vibration available */ }
+  }
   function say(text, tone) {
     const el = $('tradeMsg'); el.textContent = text; el.dataset.tone = tone || '';
     clearTimeout(sayTimer); sayTimer = setTimeout(() => { el.textContent = ''; el.dataset.tone = ''; }, 7000);
@@ -310,7 +335,7 @@
     fp.textContent = S.feedState === 'reconnecting' ? 'Reconnecting…' : S.feed === 'live' ? `Live · ${S.feedName}` : 'Simulated price';
     fp.dataset.feed = S.feedState === 'reconnecting' ? 'wait' : S.feed;
     $('feedNote').hidden = S.feed === 'live';
-    if (!isPool) { renderBook(q); renderTrades(); }
+    if (!isPool) { renderBook(q); renderTrades(); drawOdds(); }
     drawChart();
   }
 
@@ -429,9 +454,19 @@
       const pl = el('span', 'pl', signed(h.payout - h.cost)); pl.dataset.side = h.payout - h.cost >= 0 ? 'up' : 'down';
       row.append(info, pl); hist.append(row);
     }
-    const settled = S.history.filter(h => !h.voided);
-    const net = settled.reduce((a, h) => a + h.payout - h.cost, 0);
-    $('histSummary').textContent = settled.length ? `${settled.length} trades · ${signed(net)}` : '';
+    const st = E.stats(S.history), sb = $('stats');
+    $('histSummary').textContent = st.trades ? `${st.trades} trades · ${st.wins} won` : '';
+    sb.textContent = ''; sb.hidden = !st.trades;
+    const tile = (label, value, side) => {
+      const t = el('div', 'stat'), v = el('span', 'num stat-val', value);
+      if (side) v.dataset.side = side;
+      t.append(el('span', 'label', label), v); sb.append(t);
+    };
+    if (st.trades) {
+      tile('Profit', signed(st.net), st.net >= 0 ? 'up' : 'down');
+      tile('Win rate', Math.round(st.winRate * 100) + '%');
+      tile('Best streak', `${st.bestStreak} ${st.bestStreak === 1 ? 'win' : 'wins'}`);
+    }
 
     const am = $('amounts'); am.textContent = '';
     S.presets.forEach(v => {
@@ -494,6 +529,41 @@
     ctx.fillStyle = tone; ctx.fillText(fmt(lp.p), W - R + 8, ty);
   }
 
+  /* UP chance through the round (the middle of the UP price: the button price less the spread).
+     Uses the same left/right margins as the price chart so the two line up. */
+  function drawOdds() {
+    const cv = $('odds'), ctx = cv.getContext('2d');
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const css = getComputedStyle(document.documentElement);
+    const col = n => css.getPropertyValue(n).trim();
+    const start = S.round.start, open = S.round.open, sig = E.sigmaFrom(S.variance);
+    const clamp = p => Math.min(0.98, Math.max(0.02, p));
+    const pts = S.secs.filter(x => x.t >= start)
+      .map(x => ({ t: x.t, u: clamp(x.u != null ? x.u : E.fairUp(x.p, open, sig, start + E.ROUND - x.t)) }));
+    const now = clamp(E.fairUp(S.price, open, sig, remaining()));
+    pts.push({ t: Math.min(nowSec(), start + E.ROUND), u: now });
+    const L = 8, R = 70, T = 7, B = 7;
+    const X = t => L + (t - start) / E.ROUND * (W - L - R);
+    const Y = u => T + (1 - u) * (H - T - B);
+    ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const ym = Math.round(Y(0.5)) + 0.5;
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = col('--muted'); ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(L, ym); ctx.lineTo(W - R, ym); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    const tone = col(now >= 0.5 ? '--up' : '--down');
+    if (pts.length > 1) {
+      ctx.beginPath(); pts.forEach((x, i) => (i ? ctx.lineTo(X(x.t), Y(x.u)) : ctx.moveTo(X(x.t), Y(x.u))));
+      ctx.strokeStyle = tone; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    }
+    const ly = Y(now);
+    ctx.fillStyle = tone; ctx.beginPath(); ctx.arc(X(pts[pts.length - 1].t), ly, 3.5, 0, Math.PI * 2); ctx.fill();
+    if (Math.abs(ly - ym) >= 12) { ctx.fillStyle = col('--muted'); ctx.fillText('50%', W - R + 8, ym); }
+    ctx.fillStyle = tone; ctx.fillText(Math.round(now * 100) + '%', W - R + 8, Math.min(H - 6, Math.max(6, ly)));
+    const on = $('oddsNow'); on.textContent = `UP ${Math.round(now * 100)}%`; on.dataset.side = now >= 0.5 ? 'up' : 'down';
+  }
+
   /* ---------- controls ---------- */
   function setMode(mode) {
     S.mode = mode; S.limitSide = null;
@@ -511,7 +581,7 @@
       ? 'Pool: everyone stakes into one pot during the first 2 minutes. Winners split it. No selling early.'
       : 'Market: buy UP or DOWN shares at live prices. Sell any time before the close.';
     $('modeWrap').hidden = S.product === 'pool';
-    $('bookSec').hidden = $('tradesSec').hidden = S.product === 'pool';
+    $('bookSec').hidden = $('tradesSec').hidden = $('oddsBox').hidden = S.product === 'pool';
     $('limitRow').hidden = S.product === 'pool' || S.mode !== 'limit';
     S.limitSide = null; store.set('product', S.product);
     if (S.price != null) { structure(); render(); }
@@ -660,6 +730,7 @@
     $('limitUp').addEventListener('click', () => { const i = $('limitPrice'); i.value = Math.min(99, (Math.round(Number(i.value)) || 50) + 1); render(); });
     $('editForm').addEventListener('submit', savePresets);
     $('resetBtn').addEventListener('click', resetBalance);
+    $('roundBanner').addEventListener('click', () => { clearTimeout(bannerTimer); $('roundBanner').hidden = true; });
     $('prodMarket').addEventListener('click', () => setProduct('market'));
     $('prodPool').addEventListener('click', () => setProduct('pool'));
     for (const s of SIDES) $('bookTab-' + s).addEventListener('click', () => { S.bookSide = s; render(); });
