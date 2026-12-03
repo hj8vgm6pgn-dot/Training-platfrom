@@ -58,8 +58,14 @@ Practice only. Nothing takes deposits.
   - iOS build #1 failed before signing was set up ("No matching profiles").
   - **iOS build #2 succeeded on 3 Dec 2026** (commit `181cde5`, 2m 46s, every step green, `App.ipa` 728 KB
     uploaded to App Store Connect by the Publishing step). `submit_to_testflight` is false, so the build goes
-    to App Store Connect only; next is Apple's processing, the export-compliance question and adding the owner
-    as an internal tester in TestFlight. Installing it on the owner's iPhone has not been confirmed yet.
+    to App Store Connect only.
+  - **Build 1.0 (102) is installed and working on the owner's iPhone through TestFlight** (3 Dec 2026).
+    How it got there: Apple asked the export-compliance question on the build page (answered "None of the
+    algorithms mentioned above": the app only uses OS-provided HTTPS/WSS). An internal group "Me" exists, but
+    the build could not be added to it (the checkbox stayed greyed out), so the owner was added to the build
+    as an **Individual Tester** instead. Every new build will ask the compliance question again until
+    `ITSAppUsesNonExemptEncryption = false` is set in the iOS Info.plist (not done; the native project is
+    generated in CI, so it needs a step in `codemagic.yaml` or a Capacitor config change).
   - The Android workflow has never run to completion either.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
