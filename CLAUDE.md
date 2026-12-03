@@ -79,6 +79,10 @@ Practice only. Nothing takes deposits.
     compliance question. Individual testers are per build, so a new build reaches the owner's phone only if
     the "Me" group gets it (Automatic Distribution in the group's Settings) or the owner is added again.
     Codemagic is not driven by API: Claude has no Codemagic token; pushing is the trigger.
+    **But the push of `3510c65` did not start a build**, so GitHub's webhook to Codemagic is probably missing
+    (not yet checked: Codemagic app → Webhooks tab). Until that is fixed, the owner starts builds by hand
+    (Start new build → branch main → "BTC5 iOS to TestFlight"). The owner started one by hand on 3 Dec 2026
+    and the version with the order book and trade history is now on their iPhone.
   - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
