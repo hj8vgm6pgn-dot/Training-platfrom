@@ -55,7 +55,7 @@ workflows:
     name: BTC5 Android test build
     working_directory: app
     max_build_duration: 30
-    instance_type: linux_x2
+    instance_type: mac_mini_m2   # the free plan only includes macOS M2 minutes
     environment:
       node: 22
       java: 21
