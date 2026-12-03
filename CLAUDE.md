@@ -19,7 +19,10 @@ Practice only. Nothing takes deposits.
 - `src/build.py`: `python3 src/build.py` writes `index.html` and `app/www/index.html`.
 - `src/tests/test_engine.js`: `node src/tests/test_engine.js` (engine unit tests).
 - `src/tests/smoke*.py`: Playwright smoke tests (phone viewport, fake clock). Paths are passed as arguments:
-  `python3 src/tests/smoke.py /abs/path/index.html /tmp/shot.png`. They expect Chrome at `/usr/bin/google-chrome`.
+  `python3 src/tests/smoke.py /abs/path/index.html /tmp/shot.png`. They use Chrome at `/usr/bin/google-chrome`
+  (or `CHROME_PATH`) when it exists, otherwise Playwright's own Chromium (`python -m playwright install chromium`).
+  `smoke_pool.py` turns Pool on itself via `BTC5_CONFIG`. On the owner's Windows PC (Node.js, Python 3.12 and
+  Playwright are installed) run them as `PYTHONIOENCODING=utf-8 python src/tests/smoke.py ...` so the "−" sign prints.
 - `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.

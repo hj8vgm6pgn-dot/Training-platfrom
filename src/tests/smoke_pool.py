@@ -1,14 +1,18 @@
-import sys, asyncio
+import sys, asyncio, os, pathlib
 from playwright.async_api import async_playwright
 page_path, shot = sys.argv[1], sys.argv[2]
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        # Use the system Chrome where it exists (Linux CI); otherwise Playwright's own Chromium (Windows, Mac).
+        chrome = os.environ.get('CHROME_PATH', '/usr/bin/google-chrome')
+        b = await p.chromium.launch(executable_path=chrome if os.path.exists(chrome) else None, args=['--no-sandbox'])
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
         page = await ctx.new_page(); errs = []
         page.on('pageerror', lambda e: errs.append(str(e)))
         await page.clock.install()
-        await page.goto('file://' + page_path); await page.clock.run_for(1000)
+        # Pool is hidden unless the partner config turns it on (see CLAUDE.md), so turn it on for this test.
+        await page.add_init_script('window.BTC5_CONFIG = { pool: true };')
+        await page.goto(pathlib.Path(page_path).resolve().as_uri()); await page.clock.run_for(1000)
         t = lambda sel: page.inner_text(sel)
         await page.click('#prodPool')
         # move to the start of the next round so entries are open
