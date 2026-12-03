@@ -1,0 +1,5 @@
+# Only the built site is published. Keep sources, notes and the phone app project off the public site.
+src
+app
+CLAUDE.md
+README.md

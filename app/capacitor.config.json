@@ -1,0 +1,8 @@
+{
+  "appId": "app.btc5.practice",
+  "appName": "BTC5",
+  "webDir": "www",
+  "backgroundColor": "#050505",
+  "ios": { "contentInset": "never", "scrollEnabled": false },
+  "android": { "backgroundColor": "#050505" }
+}

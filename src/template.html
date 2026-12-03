@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>BTC5 Practice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one phone-width column. Price and chart scroll; the trade bar stays pinned at the bottom.
+   Single dark theme by choice: black field, white type, colour only for UP and DOWN. */
+:root {
+  color-scheme: dark;
+  --bg: #050505;
+  --surface: #101010;
+  --raise: #1a1a1a;
+  --line: #2a2a2a;
+  --text: #f5f5f2;
+  --muted: #8d8d88;
+  --up: #37d39a;
+  --down: #ff5c4d;
+  --font-ui: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+button, .label, header.top, footer.trade { -webkit-user-select: none; user-select: none; }
+body { background: var(--bg); color: var(--text); font: 400 15px/1.45 var(--font-ui); display: flex; justify-content: center; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.app { width: 100%; max-width: 520px; height: 100%; display: flex; flex-direction: column; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand b { font-weight: 800; font-size: 18px; letter-spacing: 0.04em; }
+.pill { font: 600 10px/1 var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 7px; border: 1px solid var(--line); border-radius: 3px; color: var(--muted); white-space: nowrap; }
+.pill[data-feed="live"] { color: var(--up); border-color: var(--up); }
+.pill[data-feed="sim"], .pill[data-feed="wait"] { color: var(--text); border-style: dashed; border-color: var(--muted); }
+.wallet { text-align: right; }
+.wallet .num { font-size: 16px; font-weight: 600; display: block; }
+.wallet small { color: var(--muted); font-size: 11px; }
+
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+.product { display: flex; flex-direction: column; gap: 8px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; padding: 3px; gap: 3px; }
+.seg button { background: none; border: 0; border-radius: 4px; padding: 8px; font: 600 12px var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.pot { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.pot-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pot-label { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.pot-total { font-size: 24px; font-weight: 500; }
+.pot-timer { margin-left: auto; font-size: 12.5px; }
+.pot-track { height: 10px; border-radius: 5px; background: var(--down); overflow: hidden; }
+.pot-bar { height: 100%; background: var(--up); border-right: 2px solid var(--bg); width: 50%; }
+.pot-legend { display: flex; justify-content: space-between; font-size: 13px; }
+.quote { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: end; }
+.label { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+#price { font-size: clamp(30px, 9.5vw, 42px); font-weight: 500; line-height: 1.05; letter-spacing: -0.02em; }
+#delta { font-size: 13px; }
+[data-side="up"] { color: var(--up); }
+[data-side="down"] { color: var(--down); }
+.timer { text-align: right; }
+#countdown { font-size: 28px; font-weight: 500; line-height: 1.05; }
+#countdown[data-state="late"] { color: var(--down); }
+#countdown[data-state="locked"] { font-family: var(--font-ui); font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--down); }
+.beat { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.beat .num { color: var(--text); }
+#chart { width: 100%; height: 190px; display: block; }
+.note { margin: 0; font-size: 12px; color: var(--muted); }
+
+section h2 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted); letter-spacing: 0; text-transform: none; }
+.rows { border-top: 1px solid var(--line); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.row-title { font-size: 13px; }
+.row-sub { flex-basis: 100%; font: 400 12px var(--font-num); color: var(--muted); }
+.tag { font: 800 10px/1 var(--font-ui); letter-spacing: 0.08em; padding: 4px 6px; border-radius: 3px; color: var(--bg); }
+.tag.up { background: var(--up); } .tag.down { background: var(--down); }
+.pl { font: 500 13px var(--font-num); white-space: nowrap; }
+.btn-line { background: none; border: 1px solid var(--text); border-radius: 4px; padding: 8px 10px; font: 600 12px var(--font-num); white-space: nowrap; }
+.btn-line:disabled { opacity: 0.35; cursor: default; }
+.empty { margin: 0; padding: 12px 0; color: var(--muted); font-size: 13px; }
+.strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.chip { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 4px; min-width: 50px; }
+.chip-mark { font-size: 13px; line-height: 1; }
+.chip.up .chip-mark { color: var(--up); } .chip.down .chip-mark { color: var(--down); }
+.chip-time { font: 400 10px var(--font-num); color: var(--muted); }
+details { border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+details dl { margin: 12px 0; display: grid; gap: 10px; }
+details dt { font-weight: 600; font-size: 13px; }
+details dd { margin: 2px 0 0; color: var(--muted); font-size: 13px; max-width: 60ch; }
+
+footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; }
+#tradeMsg { min-height: 18px; font-size: 12.5px; line-height: 1.35; color: var(--text); }
+#tradeMsg[data-tone="up"] { color: var(--up); } #tradeMsg[data-tone="down"] { color: var(--down); }
+.mode-wrap { position: relative; width: calc((100% - 8px) / 4); min-width: 92px; }
+#modeBtn { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; background: none; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; font: 600 11px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; }
+.menu { position: absolute; bottom: calc(100% + 4px); left: 0; min-width: 210px; background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 4px; z-index: 5; }
+.menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 4px; padding: 9px 10px; }
+.menu button[aria-checked="true"] { background: var(--line); }
+.menu button b { display: block; font-size: 13px; } .menu button small { color: var(--muted); font-size: 12px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.side { border: 1px solid transparent; border-radius: 6px; padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; text-align: left; color: var(--bg); min-width: 0; }
+.side.up { background: var(--up); } .side.down { background: var(--down); }
+.side .name { font-weight: 800; font-size: 20px; letter-spacing: 0.03em; }
+.side .px { font: 600 20px var(--font-num); }
+.side .win { grid-column: 1 / -1; font: 500 11.5px var(--font-num); opacity: 0.8; }
+.side:active:not(:disabled) { transform: translateY(1px); filter: brightness(0.9); }
+.side:disabled { background: var(--raise); color: var(--muted); cursor: default; }
+.side[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.limit { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: stretch; }
+.stepper { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 4px; }
+.stepper button { background: none; border: 0; width: 38px; font-size: 18px; }
+.stepper label { display: flex; align-items: center; gap: 2px; font: 500 15px var(--font-num); }
+.stepper input { width: 34px; background: none; border: 0; text-align: right; font: 500 15px var(--font-num); -moz-appearance: textfield; padding: 8px 0; }
+.stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#placeLimit { background: var(--text); color: var(--bg); border: 0; border-radius: 4px; font-weight: 700; font-size: 13px; padding: 8px 10px; }
+#placeLimit:disabled { background: var(--raise); color: var(--muted); cursor: default; }
+.amounts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.amt { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 9px 2px; font: 500 13px var(--font-num); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amt[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.amt.edit { font: 600 11px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#editForm { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 6px; }
+#editForm input { width: 100%; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 8px 6px; font: 500 13px var(--font-num); }
+#editForm button { background: var(--text); color: var(--bg); border: 0; border-radius: 4px; padding: 0 12px; font-weight: 700; font-size: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .side:active:not(:disabled) { transform: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><b id="brand">BTC5</b><span class="pill" id="feed" data-feed="sim">Simulated price</span></div>
+    <div class="wallet"><span class="num" id="balance">$1,000.00</span><small id="inPlay">Practice money</small></div>
+  </header>
+
+  <main>
+    <div class="product" id="productBox">
+      <div class="seg" role="group" aria-label="Game type">
+        <button type="button" id="prodMarket" aria-pressed="true">Market</button>
+        <button type="button" id="prodPool" aria-pressed="false">Pool</button>
+      </div>
+      <p class="note" id="prodNote"></p>
+    </div>
+
+    <div class="quote">
+      <div>
+        <div class="label">Bitcoin now</div>
+        <div class="num" id="price">$0.00</div>
+        <div class="num" id="delta" data-side="up"></div>
+      </div>
+      <div class="timer">
+        <div class="label">Round ends in</div>
+        <div class="num" id="countdown">5:00</div>
+      </div>
+      <div class="beat"><span>Price to beat <span class="num" id="open">$0.00</span></span><span class="num" id="roundTime"></span></div>
+    </div>
+
+    <canvas id="chart" role="img" aria-label="Bitcoin price during this round against the price to beat"></canvas>
+    <p class="note" id="feedNote">Live prices are not reachable right now, so the price shown is simulated. Results here do not reflect the real market.</p>
+
+    <section aria-labelledby="h-pos">
+      <h2 class="label" id="h-pos"><span>This round</span><span></span></h2>
+      <div class="rows" id="positions"></div>
+    </section>
+
+    <section aria-labelledby="h-res">
+      <h2 class="label" id="h-res"><span>Last rounds</span><span>newest first</span></h2>
+      <div class="strip" id="results"></div>
+    </section>
+
+    <section aria-labelledby="h-hist">
+      <h2 class="label" id="h-hist"><span>Your trades</span><span id="histSummary"></span></h2>
+      <div class="rows" id="history"></div>
+    </section>
+
+    <details>
+      <summary>How it works</summary>
+      <dl>
+        <div><dt>One market, every five minutes</dt><dd>Each round opens on the clock (12:00, 12:05, 12:10). The Bitcoin price at the open is the price to beat. UP wins if the round closes at or above it. DOWN wins if it closes below.</dd></div>
+        <div><dt>Shares pay $1</dt><dd>The number on each button is the price of one share. A winning share pays $1 and a losing share pays nothing, so 40¢ means roughly a 40% chance. Prices move with Bitcoin and with the time left.</dd></div>
+        <div><dt>Instant orders</dt><dd>Tap UP or DOWN and you buy at the current price. Instant orders take liquidity and pay a 1% fee, already included in the win amount shown on the button.</dd></div>
+        <div><dt>Limit orders</dt><dd>Choose Limit, pick a side and name your price. The order waits and fills only if the price comes down to it. Waiting orders add liquidity and pay no fee. Anything unfilled at the close is returned.</dd></div>
+        <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
+        <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
+        <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>
+      </dl>
+      <button type="button" class="btn-line" id="resetBtn">Reset practice balance</button>
+    </details>
+  </main>
+
+  <footer class="trade">
+    <div id="tradeMsg" role="status" aria-live="polite"></div>
+    <div class="mode-wrap" id="modeWrap">
+      <button type="button" id="modeBtn" aria-haspopup="true" aria-expanded="false"><span id="modeLabel">Instant</span><span aria-hidden="true">▾</span></button>
+      <div class="menu" id="modeMenu" role="menu" hidden>
+        <button type="button" role="menuitemradio" aria-checked="true" data-mode="instant"><b>Instant</b><small>Buy now at the current price</small></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-mode="limit"><b>Limit</b><small>Name your price and wait, no fee</small></button>
+      </div>
+    </div>
+    <div class="sides">
+      <button type="button" class="side up" id="upBtn" aria-pressed="false"><span class="name">UP</span><span class="px" id="upPx">50¢</span><span class="win" id="upWin"></span></button>
+      <button type="button" class="side down" id="downBtn" aria-pressed="false"><span class="name">DOWN</span><span class="px" id="downPx">50¢</span><span class="win" id="downWin"></span></button>
+    </div>
+    <div class="limit" id="limitRow" hidden>
+      <div class="stepper">
+        <button type="button" id="limitDown" aria-label="Lower limit price">−</button>
+        <label for="limitPrice"><span class="sr">Limit price in cents</span><input id="limitPrice" type="number" inputmode="numeric" min="1" max="99" value="45"><span aria-hidden="true">¢</span></label>
+        <button type="button" id="limitUp" aria-label="Raise limit price">+</button>
+      </div>
+      <button type="button" id="placeLimit" disabled>Tap UP or DOWN first</button>
+    </div>
+    <div class="amounts" id="amounts"></div>
+    <div id="editPanel" hidden>
+      <form id="editForm">
+        <input id="preset0" type="number" inputmode="decimal" min="1" max="10000" step="any" aria-label="First amount">
+        <input id="preset1" type="number" inputmode="decimal" min="1" max="10000" step="any" aria-label="Second amount">
+        <input id="preset2" type="number" inputmode="decimal" min="1" max="10000" step="any" aria-label="Third amount">
+        <input id="preset3" type="number" inputmode="decimal" min="1" max="10000" step="any" aria-label="Fourth amount">
+        <button type="submit">Save</button>
+      </form>
+    </div>
+  </footer>
+</div>
+<script>
+/* Partner settings: a licensed operator can rebrand the app here without touching the code below. */
+window.BTC5_CONFIG = window.BTC5_CONFIG || { brand: "BTC5", startBalance: 1000, colors: null /* e.g. { up: "#37d39a", down: "#ff5c4d" } */, pool: false /* true shows the Market/Pool switch */ };
+/*ENGINE*/
+/*APP*/
+</script>
+</body>
+</html>

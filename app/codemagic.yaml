@@ -1,0 +1,68 @@
+# Cloud builds for BTC5 (no Mac needed). Not yet run: expect a first-build fix or two.
+# Before the iOS workflow can run:
+#   1. In App Store Connect, create an app record with bundle ID app.btc5.practice.
+#   2. In Codemagic > Team integrations > Developer Portal, add an App Store Connect API key
+#      and name it "btc5_asc" (must match the integrations entry below).
+definitions:
+  prepare: &prepare
+    name: Install and generate native projects
+    script: |
+      npm install
+      npx cap add $PLATFORM
+      npm run assets
+      npx cap sync $PLATFORM
+
+workflows:
+  ios-testflight:
+    name: BTC5 iOS to TestFlight
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: btc5_asc
+    environment:
+      node: 22
+      xcode: latest
+      vars:
+        PLATFORM: ios
+        BUNDLE_ID: app.btc5.practice
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.btc5.practice
+    scripts:
+      - *prepare
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Set build number
+        script: |
+          cd ios/App
+          agvtool new-version -all $(($BUILD_NUMBER + 100))
+      - name: Build the app
+        script: |
+          xcode-project build-ipa \
+            --project ios/App/App.xcodeproj \
+            --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+
+  android-debug:
+    name: BTC5 Android test build
+    max_build_duration: 30
+    instance_type: linux_x2
+    environment:
+      node: 22
+      java: 21
+      vars:
+        PLATFORM: android
+    scripts:
+      - *prepare
+      - name: Build installable APK
+        script: |
+          cd android
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk

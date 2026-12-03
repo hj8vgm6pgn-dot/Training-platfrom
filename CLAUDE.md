@@ -1,0 +1,66 @@
+# BTC5: project notes for Claude
+
+Handoff from a Claude chat session (30 Nov to 3 Dec 2026). The owner is not a developer and usually works
+from a phone: explain in plain language, give exact taps/clicks, and do the git work for them.
+
+## What this is
+
+BTC5 is a play-money app for 5-minute Bitcoin UP/DOWN rounds. One market, rounds open on the clock
+(12:00, 12:05, ...). The price at the open is the "price to beat"; UP wins if the close is at or above it.
+Practice only. Nothing takes deposits.
+
+## Layout
+
+- `index.html`, `manifest.webmanifest`, `icon-*.png`: the built site. Vercel deploys `main` to
+  btc5training.vercel.app within about a minute of a push. **Do not hand-edit `index.html`**; edit `src/` and rebuild.
+- `src/engine.js`: pure market maths (fair price, quotes, fees, settlement, pool payout). No DOM.
+- `src/app.js`: state, price feeds, trading actions, rendering.
+- `src/template.html`: markup and CSS; `/*ENGINE*/` and `/*APP*/` are replaced at build time.
+- `src/build.py`: `python3 src/build.py` writes `index.html` and `app/www/index.html`.
+- `src/tests/test_engine.js`: `node src/tests/test_engine.js` (engine unit tests).
+- `src/tests/smoke*.py`: Playwright smoke tests (phone viewport, fake clock). Paths are passed as arguments:
+  `python3 src/tests/smoke.py /abs/path/index.html /tmp/shot.png`. They expect Chrome at `/usr/bin/google-chrome`.
+- `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`) plus `codemagic.yaml`. `ios/` and `android/`
+  are generated in CI, not committed.
+- `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
+
+## How the product works (decisions already made)
+
+- **Market mode is the product.** The house quotes both sides from a model: probability UP =
+  normal CDF of log(price/open) over (per-second volatility x sqrt(seconds left)), 1 cent each side of fair.
+  A winning share pays $1.
+- Instant orders are takers and pay a 1% fee, which is folded into the "wins $X" shown on the button
+  (the owner does not want the fee shown separately). Limit orders rest, fill when the ask reaches the
+  limit price, and pay no fee. Positions can be sold back before the close. No new orders in the last 5 seconds.
+- Pool mode (one pot, entries in the first 2 minutes, 3% cut, simulated crowd) exists but is hidden.
+  Set `pool: true` in `window.BTC5_CONFIG` to show the Market/Pool switch. The owner tried both and prefers Market.
+- UI: black background, white type, colour only for UP/DOWN. Big UP/DOWN buttons showing price per share,
+  four one-tap amounts plus Edit, an Instant/Limit selector above UP, all pinned at the bottom.
+- Price feed: Binance websocket first, Coinbase second, simulated fallback clearly labelled "Simulated price".
+  Binance was confirmed working on the live site. The Coinbase path has never been exercised.
+- Balance, presets and history are stored in the browser's localStorage only.
+- `window.BTC5_CONFIG` (brand, starting balance, colours, pool) is the rebranding seam for a partner.
+
+## Status
+
+- Live and working: the practice site on real Binance prices.
+- Written but never run: the Capacitor app project and `codemagic.yaml`. Expect first-build fixes.
+- Blocked on the owner: Apple Developer Program enrolment (they have a free account only, checked 3 Dec 2026),
+  a Codemagic account, and deciding whose Apple account publishes.
+- Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
+  Railway trial on their account has expired; Vercel plus a hosted database was the alternative offered.
+- Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
+  native projects committed and the backend.
+
+## Direction for real money (nothing built)
+
+Real-money play needs licensing; none is in place. The owner's working plan is to supply BTC5 to an operator
+that already holds a licence, and is talking to contacts. The alternative discussed is a front end on
+Polymarket's existing 5-minute BTC markets through its Builder Program. Market mode needs someone to take the
+other side of trades, so a partner would have to act as the house, or orders would route to an order book.
+Do not add deposits, withdrawals, prizes of value or real-money flows without the owner raising it first.
+
+## Working rules
+
+- Run the engine tests and a smoke test before pushing a change to `main`, because a push goes live.
+- Keep "Simulated price" labelling whenever the price is not from an exchange.

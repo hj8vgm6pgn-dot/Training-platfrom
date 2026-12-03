@@ -1,0 +1,606 @@
+(() => {
+  const E = Engine;
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('btc5.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('btc5.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
+  };
+  const CFG = Object.assign({ brand: 'BTC5', startBalance: 1000, colors: null, pool: false }, window.BTC5_CONFIG || {});
+  const START_BALANCE = CFG.startBalance;
+  const SIDES = ['up', 'down'];
+  const NAME = { up: 'UP', down: 'DOWN' };
+
+  const S = {
+    balance: store.get('balance', START_BALANCE),
+    presets: store.get('presets', [10, 25, 50, 100]),
+    amount: store.get('amount', 10),
+    history: store.get('history', []),
+    mode: 'instant', limitSide: null,
+    product: CFG.pool ? store.get('product', 'market') : 'market', pool: null,
+    feed: 'sim', feedName: 'Simulated price', feedState: 'ok',
+    price: null, prevPrice: null, lastTickMs: 0, lastSec: 0,
+    secs: [], variance: E.SIGMA_DEFAULT ** 2,
+    round: { start: null, open: null },
+    positions: { up: null, down: null }, orders: [], results: [],
+    silent: false, orderSeq: 1
+  };
+  if (!S.presets.includes(S.amount)) S.amount = S.presets[0];
+
+  /* ---------- formatting ---------- */
+  const usd = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usd0 = n => '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const cents = p => Math.round(p * 100) + '¢';
+  const clock = sec => new Date(sec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const signed = n => (n >= 0 ? '+' : '−') + usd(Math.abs(n));
+
+  /* ---------- market state ---------- */
+  const nowSec = () => Date.now() / 1000;
+  const remaining = () => (S.round.start == null ? E.ROUND : Math.max(0, S.round.start + E.ROUND - nowSec()));
+  const locked = () => remaining() <= E.LOCK;
+  function quotes() {
+    const p = E.fairUp(S.price, S.round.open, E.sigmaFrom(S.variance), remaining());
+    return E.quote(p);
+  }
+  const inPlay = () => SIDES.reduce((a, s) => a + (S.positions[s] ? S.positions[s].cost : 0), 0)
+    + S.orders.reduce((a, o) => a + o.amount, 0) + (S.pool ? S.pool.mine.up + S.pool.mine.down : 0);
+
+  /* ---------- pool mode: one pot per round, with a simulated practice crowd ---------- */
+  const CROWD_RATE = 1.2, CROWD_MEAN = 20;   // arrivals per second, average stake
+  const newPool = start => ({ start, up: 250 + Math.round(Math.random() * 350), down: 250 + Math.round(Math.random() * 350), mine: { up: 0, down: 0 } });
+  const poolOpen = () => S.pool != null && S.round.start != null && nowSec() < S.round.start + E.POOL_ENTRY;
+  const poolLeft = () => Math.max(0, S.round.start + E.POOL_ENTRY - nowSec());
+  function crowdLean() { const p = E.fairUp(S.price, S.round.open, E.sigmaFrom(S.variance), remaining()); return 0.5 + 0.6 * (p - 0.5); }
+  function catchUpPool() {
+    if (!S.pool) return;
+    const elapsed = Math.min(E.POOL_ENTRY, Math.max(0, nowSec() - S.pool.start));
+    const total = elapsed * CROWD_RATE * CROWD_MEAN, share = 0.38 + Math.random() * 0.24;
+    S.pool.up += Math.round(total * share); S.pool.down += Math.round(total * (1 - share));
+  }
+  function crowdTick(dt) {
+    if (!poolOpen() || S.price == null || Math.random() > CROWD_RATE * dt) return;
+    const stake = Math.min(250, Math.max(2, Math.round(Math.exp(2.7 + 0.8 * gauss()))));
+    S.pool[Math.random() < crowdLean() ? 'up' : 'down'] += stake;
+  }
+  function enterPool(side) {
+    if (S.price == null) { say('Waiting for the first price.'); return; }
+    if (!poolOpen()) { say(`Entries are closed for this round. The next round opens in ${Math.ceil(remaining())}s.`); return; }
+    if (S.amount > S.balance + 1e-9) { say(`Not enough practice balance for ${usd0(S.amount)}. You have ${usd(S.balance)}.`); return; }
+    S.balance -= S.amount; S.pool.mine[side] += S.amount; S.pool[side] += S.amount;
+    say(`${usd0(S.amount)} added to the ${NAME[side]} pool. Your payout is fixed when entries close.`, side);
+    persist(); structure(); render();
+  }
+
+  function persist() {
+    store.set('balance', S.balance); store.set('presets', S.presets);
+    store.set('amount', S.amount); store.set('history', S.history.slice(0, 40));
+    store.set('product', S.product);
+    store.set('open', { start: S.round.start, feed: S.feed, positions: S.positions, orders: S.orders, pool: S.pool });
+  }
+
+  /* ---------- price ingestion and rounds ---------- */
+  function ingest(price, tsMs) {
+    const sec = Math.floor(tsMs / 1000);
+    const rs = E.roundStart(sec);
+    if (S.round.start == null) {
+      S.round = { start: rs, open: price }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
+    } else if (rs !== S.round.start) {
+      const boundaryMs = (S.round.start + E.ROUND) * 1000;
+      const stale = boundaryMs - S.lastTickMs > 10000 || rs - S.round.start > E.ROUND;
+      closeRound(S.price, stale);
+      S.round = { start: rs, open: price }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
+    }
+    if (sec > S.lastSec) {
+      const last = S.secs[S.secs.length - 1];
+      if (last) S.variance = E.nextVariance(S.variance, last.p, price);
+      S.secs.push({ t: sec, p: price });
+      if (S.secs.length > 1500) S.secs.splice(0, S.secs.length - 1500);
+      S.lastSec = sec;
+    }
+    S.prevPrice = S.price; S.price = price; S.lastTickMs = tsMs;
+    if (!S.silent) { fillLimits(); render(); }
+  }
+
+  function closeRound(close, voided) {
+    const open = S.round.open;
+    const result = E.settle(open, close);
+    let cost = 0, payout = 0, had = false;
+    for (const s of SIDES) {
+      const pos = S.positions[s];
+      if (!pos) continue;
+      had = true;
+      const pay = voided ? pos.cost : (s === result ? pos.shares : 0);
+      cost += pos.cost; payout += pay;
+      S.history.unshift({ t: S.round.start, side: s, cost: pos.cost, payout: pay, voided: !!voided });
+    }
+    const pl = S.pool;
+    if (pl && (pl.mine.up || pl.mine.down)) {
+      had = true;
+      const refund = voided || !(pl[result] > 0);
+      for (const s of SIDES) {
+        if (!pl.mine[s]) continue;
+        const pay = refund ? pl.mine[s] : (s === result ? E.poolPayout(pl.mine[s], pl[s], pl.up + pl.down) : 0);
+        cost += pl.mine[s]; payout += pay;
+        S.history.unshift({ t: S.round.start, side: s, cost: pl.mine[s], payout: pay, voided: !!refund, pool: true });
+      }
+      pl.mine = { up: 0, down: 0 };
+    }
+    for (const o of S.orders) S.balance += o.amount;
+    S.balance += payout;
+    const hadOrders = S.orders.length > 0;
+    S.positions = { up: null, down: null }; S.orders = [];
+    if (!voided) {
+      S.results.unshift({ start: S.round.start, open, close, result });
+      if (S.results.length > 12) S.results.length = 12;
+    }
+    if (S.silent) return;
+    S.limitSide = null;
+    if (voided && (had || hadOrders)) say('Prices paused while this page was in the background. That round was cancelled and your money returned.');
+    else if (had) say(`Round closed ${NAME[result]}. ${payout - cost >= 0 ? 'You won ' + usd(payout - cost) : 'You lost ' + usd(cost - payout)}.`, payout - cost >= 0 ? 'up' : 'down');
+    else if (hadOrders) say(`Round closed ${NAME[result]}. Unfilled limit orders were returned.`);
+    persist(); structure();
+  }
+
+  function fillLimits() {
+    if (!S.orders.length) return;
+    const q = quotes(); let changed = false;
+    S.orders = S.orders.filter(o => {
+      if (q[o.side].ask > o.price + 1e-9) return true;
+      addPosition(o.side, E.limitShares(o.amount, o.price), o.amount);
+      say(`Limit filled: ${NAME[o.side]} at ${cents(o.price)}, no fee.`);
+      changed = true; return false;
+    });
+    if (changed) { persist(); structure(); }
+  }
+
+  function addPosition(side, shares, cost) {
+    const pos = S.positions[side] || (S.positions[side] = { shares: 0, cost: 0 });
+    pos.shares += shares; pos.cost += cost;
+  }
+
+  /* ---------- trading actions ---------- */
+  function guard() {
+    if (S.price == null) { say('Waiting for the first price.'); return false; }
+    if (locked()) { say(`This round is closing. The next one opens in ${Math.ceil(remaining())}s.`); return false; }
+    if (S.amount > S.balance + 1e-9) { say(`Not enough practice balance for ${usd0(S.amount)}. You have ${usd(S.balance)}.`); return false; }
+    return true;
+  }
+  function buyInstant(side) {
+    if (!guard()) return;
+    const ask = quotes()[side].ask;
+    const shares = E.instantShares(S.amount, ask);
+    S.balance -= S.amount; addPosition(side, shares, S.amount);
+    say(`Bought ${NAME[side]}: ${usd0(S.amount)} at ${cents(ask)}. Wins ${usd(shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
+    persist(); structure(); render();
+  }
+  function placeLimit() {
+    const side = S.limitSide; if (!side || !guard()) return;
+    const c = Math.round(Number($('limitPrice').value));
+    if (!(c >= 1 && c <= 99)) { say('Set a limit price between 1¢ and 99¢.'); return; }
+    const ask = quotes()[side].ask;
+    if (c / 100 >= ask - 1e-9) { say(`${c}¢ would fill right away. Switch to Instant, or set a price below ${cents(ask)}.`); return; }
+    S.balance -= S.amount;
+    S.orders.push({ id: S.orderSeq++, side, price: c / 100, amount: S.amount });
+    say(`Limit placed: ${NAME[side]} ${usd0(S.amount)} at ${c}¢. It fills if the price drops to ${c}¢.`);
+    persist(); structure(); render();
+  }
+  function sell(side) {
+    const pos = S.positions[side]; if (!pos) return;
+    if (locked()) { say('This round is closing. Positions now settle at the close.'); return; }
+    const bid = quotes()[side].bid;
+    const proceeds = E.sellProceeds(pos.shares, bid);
+    S.balance += proceeds;
+    S.history.unshift({ t: S.round.start, side, cost: pos.cost, payout: proceeds, sold: true });
+    S.positions[side] = null;
+    say(`Sold ${NAME[side]} at ${cents(bid)} for ${usd(proceeds)} (${signed(proceeds - pos.cost)}).`);
+    persist(); structure(); render();
+  }
+  function cancelOrder(id) {
+    const o = S.orders.find(x => x.id === id); if (!o) return;
+    S.balance += o.amount; S.orders = S.orders.filter(x => x.id !== id);
+    say('Limit order cancelled.'); persist(); structure(); render();
+  }
+  function refundOpen(reason) {
+    let any = false;
+    for (const s of SIDES) if (S.positions[s]) { S.balance += S.positions[s].cost; any = true; }
+    for (const o of S.orders) { S.balance += o.amount; any = true; }
+    if (S.pool) for (const s of SIDES) if (S.pool.mine[s]) { S.balance += S.pool.mine[s]; S.pool[s] -= S.pool.mine[s]; S.pool.mine[s] = 0; any = true; }
+    S.positions = { up: null, down: null }; S.orders = [];
+    if (any && reason) say(reason);
+    return any;
+  }
+
+  /* ---------- messages ---------- */
+  let sayTimer = null;
+  function say(text, tone) {
+    const el = $('tradeMsg'); el.textContent = text; el.dataset.tone = tone || '';
+    clearTimeout(sayTimer); sayTimer = setTimeout(() => { el.textContent = ''; el.dataset.tone = ''; }, 7000);
+  }
+
+  /* ---------- rendering: values that change every tick ---------- */
+  function render() {
+    if (S.price == null) return;
+    const q = quotes(), rem = remaining(), open = S.round.open;
+    $('price').textContent = usd(S.price);
+    const d = S.price - open;
+    const dEl = $('delta');
+    dEl.textContent = `${d >= 0 ? '▲' : '▼'} ${usd(Math.abs(d))} ${d >= 0 ? 'above' : 'below'}`;
+    dEl.dataset.side = d >= 0 ? 'up' : 'down';
+    $('open').textContent = usd(open);
+    const m = Math.floor(rem / 60), s = Math.floor(rem % 60);
+    const cd = $('countdown');
+    cd.textContent = rem <= E.LOCK ? 'Closing' : `${m}:${String(s).padStart(2, '0')}`;
+    cd.dataset.state = rem <= E.LOCK ? 'locked' : rem <= 30 ? 'late' : '';
+    $('roundTime').textContent = `${clock(S.round.start)} to ${clock(S.round.start + E.ROUND)}`;
+    $('balance').textContent = usd(S.balance);
+    const ip = inPlay();
+    $('inPlay').textContent = ip > 0 ? `${usd(ip)} in play` : 'Practice money';
+
+    const limitC = Number($('limitPrice').value) / 100;
+    const isPool = S.product === 'pool', pl = S.pool;
+    if (isPool && pl) {
+      const pot = pl.up + pl.down, openNow = poolOpen();
+      for (const side of SIDES) {
+        const mult = E.poolMultiplier(pl[side], pot, openNow ? S.amount : 0);
+        $(side + 'Px').textContent = mult.toFixed(2) + '×';
+        $(side + 'Win').textContent = openNow ? `${usd0(S.amount)} pays about ${usd(S.amount * mult)}` : 'Entries closed';
+        $(side + 'Btn').disabled = !openNow;
+        $(side + 'Btn').setAttribute('aria-pressed', 'false');
+        const w = $('pworth-' + side);
+        if (w && pl.mine[side]) w.textContent = `${openNow ? 'pays about' : 'pays'} ${usd(E.poolPayout(pl.mine[side], pl[side], pot))} if ${NAME[side]} wins`;
+      }
+      const set = (id, t) => { const n = $(id); if (n) n.textContent = t; };
+      set('potTotal', usd0(pot)); set('potUp', usd0(pl.up)); set('potDown', usd0(pl.down));
+      const bar = $('potBar'); if (bar) bar.style.width = (pot > 0 ? pl.up / pot * 100 : 50).toFixed(1) + '%';
+      const pm = Math.floor(poolLeft() / 60), ps = Math.floor(poolLeft() % 60);
+      set('potTimer', openNow ? `Entries close in ${pm}:${String(ps).padStart(2, '0')}` : 'Entries closed. Payouts are now fixed.');
+    }
+    if (!isPool) for (const side of SIDES) {
+      const useLimit = S.mode === 'limit' && S.limitSide === side && limitC > 0 && limitC < 1;
+      const px = useLimit ? limitC : q[side].ask;
+      const win = useLimit ? E.limitShares(S.amount, px) : E.instantShares(S.amount, px);
+      $(side + 'Px').textContent = cents(q[side].ask);
+      $(side + 'Win').textContent = `${usd0(S.amount)} wins ${usd(win)}`;
+      $(side + 'Btn').disabled = rem <= E.LOCK;
+      $(side + 'Btn').setAttribute('aria-pressed', String(S.mode === 'limit' && S.limitSide === side));
+      const pos = S.positions[side];
+      if (pos) {
+        const worth = E.sellProceeds(pos.shares, q[side].bid);
+        const w = $('worth-' + side), b = $('sell-' + side);
+        if (w) { w.textContent = `${signed(worth - pos.cost)} now`; w.dataset.side = worth >= pos.cost ? 'up' : 'down'; }
+        if (b) { b.textContent = `Sell for ${usd(worth)}`; b.disabled = rem <= E.LOCK; }
+      }
+    }
+    if (!isPool && S.mode === 'limit') {
+      const pb = $('placeLimit');
+      pb.disabled = !S.limitSide || rem <= E.LOCK;
+      pb.textContent = S.limitSide ? `Place limit: ${NAME[S.limitSide]} at ${Math.round(limitC * 100) || '–'}¢` : 'Tap UP or DOWN first';
+    }
+    const fp = $('feed');
+    fp.textContent = S.feedState === 'reconnecting' ? 'Reconnecting…' : S.feed === 'live' ? `Live · ${S.feedName}` : 'Simulated price';
+    fp.dataset.feed = S.feedState === 'reconnecting' ? 'wait' : S.feed;
+    $('feedNote').hidden = S.feed === 'live';
+    drawChart();
+  }
+
+  /* ---------- rendering: lists that change only on events ---------- */
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  function structure() {
+    const box = $('positions'); box.textContent = '';
+    let rows = 0;
+    const isPool = S.product === 'pool';
+    if (isPool && S.pool) {
+      const pot = el('div', 'pot');
+      const head = el('div', 'pot-head');
+      const total = el('span', 'num pot-total'); total.id = 'potTotal';
+      const timer = el('span', 'pot-timer'); timer.id = 'potTimer';
+      head.append(el('span', 'pot-label', 'Pot'), total, timer);
+      const track = el('div', 'pot-track'); const bar = el('div', 'pot-bar'); bar.id = 'potBar'; track.append(bar);
+      const legend = el('div', 'pot-legend num');
+      const lu = el('span'); lu.append(el('span', 'tag up', 'UP'), ' '); const luv = el('span'); luv.id = 'potUp'; lu.append(luv);
+      const ld = el('span'); const ldv = el('span'); ldv.id = 'potDown'; ld.append(ldv, ' ', el('span', 'tag down', 'DOWN'));
+      legend.append(lu, ld);
+      pot.append(head, track, legend, el('p', 'note', `Winners split the pot after a ${Math.round(E.POOL_CUT * 100)}% platform cut. The other players in this practice pot are simulated.`));
+      box.append(pot);
+      for (const side of SIDES) {
+        if (!S.pool.mine[side]) continue; rows++;
+        const row = el('div', 'row'); const info = el('div', 'row-main');
+        info.append(el('span', 'tag ' + side, NAME[side]), el('span', 'row-title', `${usd(S.pool.mine[side])} in the pool`));
+        const sub = el('span', 'row-sub'); sub.id = 'pworth-' + side; info.append(sub);
+        row.append(info); box.append(row);
+      }
+      if (!rows) box.append(el('p', 'empty', 'You have no entry in this round. Pick an amount, then tap UP or DOWN while entries are open.'));
+      rows = 1;
+    }
+    for (const side of SIDES) {
+      if (isPool) break;
+      const pos = S.positions[side]; if (!pos) continue; rows++;
+      const row = el('div', 'row');
+      const info = el('div', 'row-main');
+      info.append(el('span', 'tag ' + side, NAME[side]), el('span', 'row-title', `${usd(pos.cost)} in · pays ${usd(pos.shares)} if right`));
+      const sub = el('span', 'row-sub'); sub.id = 'worth-' + side; info.append(sub);
+      const b = el('button', 'btn-line'); b.id = 'sell-' + side; b.type = 'button'; b.textContent = 'Sell';
+      b.addEventListener('click', () => sell(side));
+      row.append(info, b); box.append(row);
+    }
+    for (const o of S.orders) {
+      if (isPool) break;
+      rows++;
+      const row = el('div', 'row');
+      const info = el('div', 'row-main');
+      info.append(el('span', 'tag ' + o.side, NAME[o.side]), el('span', 'row-title', `Limit ${usd0(o.amount)} at ${cents(o.price)}`), el('span', 'row-sub', 'Waiting to fill, no fee'));
+      const b = el('button', 'btn-line', 'Cancel'); b.type = 'button';
+      b.addEventListener('click', () => cancelOrder(o.id));
+      row.append(info, b); box.append(row);
+    }
+    if (!rows) box.append(el('p', 'empty', 'No position in this round. Pick an amount, then tap UP or DOWN.'));
+
+    const strip = $('results'); strip.textContent = '';
+    if (!S.results.length) strip.append(el('p', 'empty', 'Results appear here as rounds close.'));
+    for (const r of S.results.slice(0, 10)) {
+      const c = el('div', 'chip ' + r.result);
+      c.append(el('span', 'chip-mark', r.result === 'up' ? '▲' : '▼'), el('span', 'chip-time', clock(r.start)));
+      c.title = `${clock(r.start)}: opened ${usd(r.open)}, closed ${usd(r.close)}`;
+      strip.append(c);
+    }
+
+    const hist = $('history'); hist.textContent = '';
+    if (!S.history.length) hist.append(el('p', 'empty', 'Your settled trades will be listed here.'));
+    for (const h of S.history.slice(0, 15)) {
+      const row = el('div', 'row');
+      const info = el('div', 'row-main');
+      const how = h.voided ? 'returned' : h.sold ? 'sold early' : h.payout > 0 ? 'won' : 'lost';
+      info.append(el('span', 'tag ' + h.side, NAME[h.side]), el('span', 'row-title', `${clock(h.t)} · ${h.pool ? 'pool · ' : ''}${usd(h.cost)} in · ${how}`));
+      const pl = el('span', 'pl', signed(h.payout - h.cost)); pl.dataset.side = h.payout - h.cost >= 0 ? 'up' : 'down';
+      row.append(info, pl); hist.append(row);
+    }
+    const settled = S.history.filter(h => !h.voided);
+    const net = settled.reduce((a, h) => a + h.payout - h.cost, 0);
+    $('histSummary').textContent = settled.length ? `${settled.length} trades · ${signed(net)}` : '';
+
+    const am = $('amounts'); am.textContent = '';
+    S.presets.forEach(v => {
+      const b = el('button', 'amt', usd0(v)); b.type = 'button';
+      b.setAttribute('aria-pressed', String(v === S.amount));
+      b.addEventListener('click', () => { S.amount = v; persist(); structure(); render(); });
+      am.append(b);
+    });
+    const e = el('button', 'amt edit', 'Edit'); e.type = 'button';
+    e.setAttribute('aria-expanded', String(!$('editPanel').hidden));
+    e.addEventListener('click', toggleEdit); am.append(e);
+  }
+
+  /* ---------- chart ---------- */
+  function drawChart() {
+    const cv = $('chart'), ctx = cv.getContext('2d');
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const css = getComputedStyle(document.documentElement);
+    const col = n => css.getPropertyValue(n).trim();
+    const start = S.round.start, open = S.round.open;
+    const pts = S.secs.filter(x => x.t >= start).map(x => ({ t: x.t, p: x.p }));
+    pts.push({ t: Math.min(nowSec(), start + E.ROUND), p: S.price });
+    let lo = open, hi = open;
+    for (const x of pts) { if (x.p < lo) lo = x.p; if (x.p > hi) hi = x.p; }
+    const pad = Math.max((hi - lo) * 0.25, open * 0.00025); lo -= pad; hi += pad;
+    const L = 8, R = 70, T = 10, B = 22;
+    const X = t => L + (t - start) / E.ROUND * (W - L - R);
+    const Y = p => T + (hi - p) / (hi - lo) * (H - T - B);
+    ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = col('--line'); ctx.lineWidth = 1; ctx.fillStyle = col('--muted');
+    for (let i = 0; i <= 5; i++) {
+      const x = Math.round(L + i / 5 * (W - L - R)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, H - B); ctx.stroke();
+      ctx.textAlign = i === 0 ? 'left' : i === 5 ? 'right' : 'center';
+      ctx.fillText(i + 'm', x, H - 9);
+    }
+    const up = S.price >= open, tone = col(up ? '--up' : '--down');
+    const yo = Y(open);
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = col('--text'); ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.moveTo(L, yo); ctx.lineTo(W - R, yo); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    if (pts.length > 1) {
+      ctx.beginPath(); pts.forEach((x, i) => (i ? ctx.lineTo(X(x.t), Y(x.p)) : ctx.moveTo(X(x.t), Y(x.p))));
+      const lastX = X(pts[pts.length - 1].t);
+      ctx.lineTo(lastX, yo); ctx.lineTo(X(pts[0].t), yo); ctx.closePath();
+      ctx.globalAlpha = 0.14; ctx.fillStyle = tone; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.beginPath(); pts.forEach((x, i) => (i ? ctx.lineTo(X(x.t), Y(x.p)) : ctx.moveTo(X(x.t), Y(x.p))));
+      ctx.strokeStyle = tone; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    }
+    const lp = pts[pts.length - 1], lx = X(lp.t), ly = Y(lp.p);
+    ctx.fillStyle = tone; ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'left';
+    const fmt = p => p.toLocaleString('en-US', { maximumFractionDigits: 0 });
+    let ty = ly, toY = yo;
+    if (Math.abs(ty - toY) < 13) { if (ty <= toY) { ty -= 7; toY += 7; } else { ty += 7; toY -= 7; } }
+    ctx.fillStyle = col('--muted'); ctx.fillText(fmt(open), W - R + 8, toY);
+    ctx.fillStyle = tone; ctx.fillText(fmt(lp.p), W - R + 8, ty);
+  }
+
+  /* ---------- controls ---------- */
+  function setMode(mode) {
+    S.mode = mode; S.limitSide = null;
+    $('modeLabel').textContent = mode === 'instant' ? 'Instant' : 'Limit';
+    $('modeMenu').hidden = true; $('modeBtn').setAttribute('aria-expanded', 'false');
+    $('limitRow').hidden = mode !== 'limit' || S.product === 'pool';
+    document.querySelectorAll('#modeMenu button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+    render();
+  }
+  function setProduct(p) {
+    S.product = CFG.pool && p === 'pool' ? 'pool' : 'market';
+    $('prodMarket').setAttribute('aria-pressed', String(S.product === 'market'));
+    $('prodPool').setAttribute('aria-pressed', String(S.product === 'pool'));
+    $('prodNote').textContent = S.product === 'pool'
+      ? 'Pool: everyone stakes into one pot during the first 2 minutes. Winners split it. No selling early.'
+      : 'Market: buy UP or DOWN shares at live prices. Sell any time before the close.';
+    $('modeWrap').hidden = S.product === 'pool';
+    $('limitRow').hidden = S.product === 'pool' || S.mode !== 'limit';
+    S.limitSide = null; store.set('product', S.product);
+    if (S.price != null) { structure(); render(); }
+  }
+  function tapSide(side) {
+    if (S.product === 'pool') return enterPool(side);
+    if (S.mode === 'instant') return buyInstant(side);
+    S.limitSide = side;
+    $('limitPrice').value = Math.max(1, Math.round(quotes()[side].bid * 100) - 2);
+    render();
+  }
+  function toggleEdit() {
+    const p = $('editPanel'); p.hidden = !p.hidden;
+    if (!p.hidden) S.presets.forEach((v, i) => { $('preset' + i).value = v; });
+    structure();
+  }
+  function savePresets(ev) {
+    ev.preventDefault();
+    const vals = [0, 1, 2, 3].map(i => Math.round(Number($('preset' + i).value) * 100) / 100);
+    if (vals.some(v => !(v >= 1 && v <= 10000))) { say('Each amount must be between $1 and $10,000.'); return; }
+    const keepIndex = S.presets.indexOf(S.amount);
+    S.presets = vals; S.amount = vals[keepIndex >= 0 ? keepIndex : 0];
+    $('editPanel').hidden = true; persist(); structure(); render();
+  }
+  let resetArmed = null;
+  function resetBalance() {
+    const b = $('resetBtn');
+    if (!resetArmed) {
+      b.textContent = 'Tap again to reset to ' + usd0(START_BALANCE);
+      resetArmed = setTimeout(() => { resetArmed = null; b.textContent = 'Reset practice balance'; }, 4000);
+      return;
+    }
+    clearTimeout(resetArmed); resetArmed = null; b.textContent = 'Reset practice balance';
+    S.positions = { up: null, down: null }; S.orders = []; S.history = []; S.balance = START_BALANCE;
+    if (S.pool) for (const s of SIDES) { S.pool[s] -= S.pool.mine[s]; S.pool.mine[s] = 0; }
+    say('Practice balance reset to ' + usd0(START_BALANCE) + '.'); persist(); structure(); render();
+  }
+
+  /* ---------- simulated feed (used when no live feed is reachable) ---------- */
+  let simTimer = null, simPrice = 0;
+  function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function startSim() {
+    const SIG = 0.00013;
+    simPrice = 100000 * (0.94 + Math.random() * 0.12);
+    const now = Date.now(); S.silent = true;
+    for (let t = now - 47 * 60 * 1000; t < now; t += 1000) { simPrice *= Math.exp(SIG * gauss()); ingest(simPrice, t); }
+    S.silent = false; catchUpPool();
+    simTimer = setInterval(() => { simPrice *= Math.exp(SIG * 0.5 * gauss()); ingest(simPrice, Date.now()); }, 250);
+  }
+
+  /* ---------- live feed (works when the page is hosted outside this preview) ---------- */
+  const SOURCES = [
+    { name: 'Binance', url: 'wss://stream.binance.com:9443/ws/btcusdt@trade', parse: m => Number(m.p) },
+    { name: 'Coinbase', url: 'wss://ws-feed.exchange.coinbase.com', sub: { type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker'] }, parse: m => (m.type === 'ticker' ? Number(m.price) : NaN) }
+  ];
+  let pendingRestore = null, latestLive = null;
+  function connect(idx, isRetry) {
+    if (idx >= SOURCES.length) { liveUnavailable(); return; }
+    const src = SOURCES[idx]; let ws, got = false, moved = false;
+    const giveUp = () => { if (got || moved) return; moved = true; try { ws && ws.close(); } catch (e) { /* ignore */ } isRetry ? setTimeout(() => connect(idx, true), 5000) : connect(idx + 1, false); };
+    try { ws = new WebSocket(src.url); } catch (e) { giveUp(); return; }
+    const to = setTimeout(giveUp, 6000);
+    ws.onopen = () => { if (src.sub) ws.send(JSON.stringify(src.sub)); };
+    ws.onerror = () => { clearTimeout(to); giveUp(); };
+    ws.onmessage = ev => {
+      let p; try { p = src.parse(JSON.parse(ev.data)); } catch (e) { return; }
+      if (!(p > 0)) return;
+      if (!got) { got = true; clearTimeout(to); S.feedState = 'ok'; if (S.feed !== 'live') goLive(src); }
+      latestLive = p;
+    };
+    ws.onclose = () => { if (!got) { clearTimeout(to); giveUp(); return; } S.feedState = 'reconnecting'; render(); setTimeout(() => connect(idx, true), 3000); };
+  }
+  function goLive(src) {
+    clearInterval(simTimer);
+    refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
+    S.feed = 'live'; S.feedName = src.name;
+    S.secs = []; S.results = []; S.round = { start: null, open: null }; S.pool = null;
+    S.price = null; S.prevPrice = null; S.lastSec = 0; S.lastTickMs = Date.now(); S.variance = E.SIGMA_DEFAULT ** 2;
+    setInterval(() => { if (latestLive != null) { const p = latestLive; latestLive = null; ingest(p, Date.now()); } }, 200);
+    backfill(src.name);
+    const saved = pendingRestore; pendingRestore = null;
+    if (saved) setTimeout(() => restore(saved), 400);
+    structure();
+  }
+  function liveUnavailable() { if (pendingRestore) { const s = pendingRestore; pendingRestore = null; refundSaved(s); persist(); structure(); render(); } }
+
+  async function backfill(name) {
+    try {
+      let candles; // [{start, open, close}] oldest first, 5-minute candles
+      if (name === 'Binance') {
+        const r = await fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=12');
+        candles = (await r.json()).map(k => ({ start: k[0] / 1000, open: Number(k[1]), close: Number(k[4]) }));
+      } else {
+        const r = await fetch('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300');
+        candles = (await r.json()).slice(0, 12).reverse().map(k => ({ start: k[0], open: Number(k[3]), close: Number(k[4]) }));
+      }
+      const cur = candles.find(c => c.start === S.round.start);
+      if (cur && cur.open > 0) S.round.open = cur.open;
+      const done = candles.filter(c => c.start < S.round.start).reverse();
+      const have = new Set(S.results.map(r => r.start));
+      for (const c of done) if (!have.has(c.start)) S.results.push({ start: c.start, open: c.open, close: c.close, result: E.settle(c.open, c.close) });
+      S.results.sort((a, b) => b.start - a.start); S.results.length = Math.min(S.results.length, 12);
+      if (name === 'Binance') {
+        const r = await fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1s&limit=400');
+        const first = S.secs.length ? S.secs[0].t : Infinity;
+        const old = (await r.json()).map(k => ({ t: k[0] / 1000, p: Number(k[4]) })).filter(x => x.t < first);
+        S.secs = old.concat(S.secs);
+        let v = E.SIGMA_DEFAULT ** 2;
+        for (let i = 1; i < S.secs.length; i++) v = E.nextVariance(v, S.secs[i - 1].p, S.secs[i].p);
+        S.variance = v;
+      }
+      structure(); render();
+    } catch (e) { /* history is optional; live ticks continue without it */ }
+  }
+
+  /* ---------- restoring an open round after a reload ---------- */
+  function refundSaved(saved) {
+    for (const s of SIDES) if (saved.positions && saved.positions[s]) S.balance += saved.positions[s].cost;
+    for (const o of saved.orders || []) S.balance += o.amount;
+    if (saved.pool && saved.pool.mine) S.balance += (saved.pool.mine.up || 0) + (saved.pool.mine.down || 0);
+  }
+  function restore(saved) {
+    if (saved.start === S.round.start && S.round.start != null) {
+      S.positions = { up: saved.positions.up || null, down: saved.positions.down || null };
+      S.orders = saved.orders || [];
+      S.orderSeq = S.orders.reduce((a, o) => Math.max(a, o.id + 1), 1);
+      if (saved.pool && saved.pool.start === S.round.start && saved.pool.mine) S.pool = saved.pool;
+    } else refundSaved(saved);
+    persist(); structure(); render();
+  }
+
+  /* ---------- start ---------- */
+  function init() {
+    $('brand').textContent = CFG.brand;
+    if (!CFG.pool) { $('productBox').hidden = true; $('poolHelp').hidden = true; }
+    if (CFG.colors) for (const k of ['up', 'down']) if (CFG.colors[k]) document.documentElement.style.setProperty('--' + k, CFG.colors[k]);
+    $('upBtn').addEventListener('click', () => tapSide('up'));
+    $('downBtn').addEventListener('click', () => tapSide('down'));
+    $('modeBtn').addEventListener('click', () => { const m = $('modeMenu'); m.hidden = !m.hidden; $('modeBtn').setAttribute('aria-expanded', String(!m.hidden)); });
+    document.querySelectorAll('#modeMenu button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+    document.addEventListener('click', ev => { if (!ev.target.closest('.mode-wrap')) { $('modeMenu').hidden = true; $('modeBtn').setAttribute('aria-expanded', 'false'); } });
+    $('placeLimit').addEventListener('click', placeLimit);
+    $('limitPrice').addEventListener('input', render);
+    $('limitDown').addEventListener('click', () => { const i = $('limitPrice'); i.value = Math.max(1, (Math.round(Number(i.value)) || 50) - 1); render(); });
+    $('limitUp').addEventListener('click', () => { const i = $('limitPrice'); i.value = Math.min(99, (Math.round(Number(i.value)) || 50) + 1); render(); });
+    $('editForm').addEventListener('submit', savePresets);
+    $('resetBtn').addEventListener('click', resetBalance);
+    $('prodMarket').addEventListener('click', () => setProduct('market'));
+    $('prodPool').addEventListener('click', () => setProduct('pool'));
+    window.addEventListener('resize', render);
+
+    const saved = store.get('open', null);
+    const hasSaved = saved && saved.start && ((saved.orders || []).length || (saved.positions && (saved.positions.up || saved.positions.down)) || (saved.pool && saved.pool.mine && (saved.pool.mine.up || saved.pool.mine.down)));
+    startSim();
+    if (hasSaved && saved.feed === 'live') pendingRestore = saved;
+    else if (hasSaved) restore(saved);
+    setProduct(S.product);
+    structure(); render();
+    setInterval(() => {
+      if (S.price == null) return;
+      crowdTick(0.25);
+      if (S.feed === 'sim' || E.roundStart(nowSec()) === S.round.start) render();
+      else if (Date.now() - S.lastTickMs > 1500) ingest(S.price, Date.now());
+    }, 250);
+    connect(0, false);
+  }
+  init();
+})();

@@ -1,20 +1,9 @@
-# BTC5 Training Prototype v0.1 — Railway Ready
+# BTC5
 
-Play-money prototype only. No real deposits, withdrawals, blockchain, or custody.
+Play-money 5-minute Bitcoin UP/DOWN rounds. Practice only: no deposits, withdrawals or prizes.
 
-## Railway deploy
-1. Create a new Railway project/service from a GitHub repo containing these files, or upload/push this folder to a repo first.
-2. Railway detects Node via `package.json`.
-3. Deploy. The start command is `npm start`.
-4. In Railway, open **Settings / Networking** and generate a public domain.
-5. Open that URL on iPhone Safari.
+- Live site: built `index.html` at the repo root, deployed by Vercel from `main`.
+- Source: `src/` (engine, app logic, page template). Build with `python3 src/build.py`.
+- Phone app shell: `app/` (Capacitor project and Codemagic build recipe; not yet built).
 
-The server uses Railway's `PORT` automatically.
-
-## Local run
-Requires Node 18+.
-
-```bash
-npm start
-```
-Then visit http://localhost:3000
+See `CLAUDE.md` for project status and working notes.
