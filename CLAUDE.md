@@ -20,8 +20,8 @@ Practice only. Nothing takes deposits.
 - `src/tests/test_engine.js`: `node src/tests/test_engine.js` (engine unit tests).
 - `src/tests/smoke*.py`: Playwright smoke tests (phone viewport, fake clock). Paths are passed as arguments:
   `python3 src/tests/smoke.py /abs/path/index.html /tmp/shot.png`. They expect Chrome at `/usr/bin/google-chrome`.
-- `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`) plus `codemagic.yaml`. `ios/` and `android/`
-  are generated in CI, not committed.
+- `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
+- `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 
 ## How the product works (decisions already made)
@@ -45,8 +45,8 @@ Practice only. Nothing takes deposits.
 
 - Live and working: the practice site on real Binance prices.
 - Written but never run: the Capacitor app project and `codemagic.yaml`. Expect first-build fixes.
-- Blocked on the owner: Apple Developer Program enrolment (they have a free account only, checked 3 Dec 2026),
-  a Codemagic account, and deciding whose Apple account publishes.
+- Apple Developer Program: the owner reported enrolling on 3 Dec 2026; activation not yet confirmed.
+- Blocked on the owner: a Codemagic account, an App Store Connect API key, and the app record for the bundle ID.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
   Railway trial on their account has expired; Vercel plus a hosted database was the alternative offered.
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the

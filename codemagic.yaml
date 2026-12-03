@@ -1,4 +1,4 @@
-# Cloud builds for BTC5 (no Mac needed). Not yet run: expect a first-build fix or two.
+# Cloud builds for BTC5 (no Mac needed). This file must stay at the repo root; the app project is in app/. Not yet run: expect a first-build fix or two.
 # Before the iOS workflow can run:
 #   1. In App Store Connect, create an app record with bundle ID app.btc5.practice.
 #   2. In Codemagic > Team integrations > Developer Portal, add an App Store Connect API key
@@ -15,6 +15,7 @@ definitions:
 workflows:
   ios-testflight:
     name: BTC5 iOS to TestFlight
+    working_directory: app
     max_build_duration: 45
     instance_type: mac_mini_m2
     integrations:
@@ -43,6 +44,7 @@ workflows:
             --scheme App
     artifacts:
       - build/ios/ipa/*.ipa
+      - app/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
     publishing:
       app_store_connect:
@@ -51,6 +53,7 @@ workflows:
 
   android-debug:
     name: BTC5 Android test build
+    working_directory: app
     max_build_duration: 30
     instance_type: linux_x2
     environment:
@@ -66,3 +69,4 @@ workflows:
           ./gradlew assembleDebug
     artifacts:
       - android/app/build/outputs/apk/debug/*.apk
+      - app/android/app/build/outputs/apk/debug/*.apk

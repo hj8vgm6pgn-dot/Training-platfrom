@@ -5,7 +5,7 @@ Play-money 5-minute BTC rounds, packaged as one shared app for iPhone and Androi
 - `www/` is the whole app: one page (`index.html`), also deployable as a website.
 - `capacitor.config.json` holds the app name and bundle ID (`app.btc5.practice`).
 - `assets/` holds the icon and splash sources; store sizes are generated at build time.
-- `codemagic.yaml` builds in the cloud: iOS to TestFlight, Android to an installable APK.
+- `../codemagic.yaml` (repo root) builds in the cloud: iOS to TestFlight, Android to an installable APK.
 - The `ios/` and `android/` folders are generated during each build and are not committed yet.
   They will be committed once the native home-screen widgets are added.
 
