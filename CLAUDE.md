@@ -44,9 +44,20 @@ Practice only. Nothing takes deposits.
 ## Status
 
 - Live and working: the practice site on real Binance prices.
-- Written but never run: the Capacitor app project and `codemagic.yaml`. Expect first-build fixes.
-- Apple Developer Program: the owner reported enrolling on 3 Dec 2026; activation not yet confirmed.
-- Blocked on the owner: a Codemagic account, an App Store Connect API key, and the app record for the bundle ID.
+- Cloud builds (Codemagic, free personal plan: macOS M2 machines only, one build at a time, builds can queue
+  for a long time before starting). Set up on 3 Dec 2026:
+  - Apple Developer Program membership is active (individual account).
+  - App ID `app.btc5.practice` registered; app record "BTC5 Practice" created in App Store Connect.
+  - App Store Connect API key added in Codemagic under the name `btc5_asc`.
+  - Signing: an Apple Distribution certificate was generated in Codemagic and an App Store provisioning
+    profile was created in the Apple portal and fetched into Codemagic. `ios_signing` in `codemagic.yaml`
+    matches them by bundle ID.
+  - iOS build #1 failed before signing was set up ("No matching profiles"). iOS build #2 was accepted and
+    was still queued when these notes were written. **No build has completed yet**, so the steps after
+    signing (npm install, `cap add ios`, assets, build number, `xcode-project build-ipa`, TestFlight upload)
+    are still untested. Expect first-run fixes there.
+  - The Android workflow has never run to completion either.
+  - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
   Railway trial on their account has expired; Vercel plus a hosted database was the alternative offered.
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
