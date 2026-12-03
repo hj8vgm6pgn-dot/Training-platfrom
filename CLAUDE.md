@@ -55,10 +55,11 @@ Practice only. Nothing takes deposits.
   - Signing: an Apple Distribution certificate was generated in Codemagic and an App Store provisioning
     profile was created in the Apple portal and fetched into Codemagic. `ios_signing` in `codemagic.yaml`
     matches them by bundle ID.
-  - iOS build #1 failed before signing was set up ("No matching profiles"). iOS build #2 was accepted and
-    was still queued when these notes were written. **No build has completed yet**, so the steps after
-    signing (npm install, `cap add ios`, assets, build number, `xcode-project build-ipa`, TestFlight upload)
-    are still untested. Expect first-run fixes there.
+  - iOS build #1 failed before signing was set up ("No matching profiles").
+  - **iOS build #2 succeeded on 3 Dec 2026** (commit `181cde5`, 2m 46s, every step green, `App.ipa` 728 KB
+    uploaded to App Store Connect by the Publishing step). `submit_to_testflight` is false, so the build goes
+    to App Store Connect only; next is Apple's processing, the export-compliance question and adding the owner
+    as an internal tester in TestFlight. Installing it on the owner's iPhone has not been confirmed yet.
   - The Android workflow has never run to completion either.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
