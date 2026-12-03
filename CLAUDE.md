@@ -70,10 +70,16 @@ Practice only. Nothing takes deposits.
     How it got there: Apple asked the export-compliance question on the build page (answered "None of the
     algorithms mentioned above": the app only uses OS-provided HTTPS/WSS). An internal group "Me" exists, but
     the build could not be added to it (the checkbox stayed greyed out), so the owner was added to the build
-    as an **Individual Tester** instead. Every new build will ask the compliance question again until
-    `ITSAppUsesNonExemptEncryption = false` is set in the iOS Info.plist (not done; the native project is
-    generated in CI, so it needs a step in `codemagic.yaml` or a Capacitor config change).
-  - The Android workflow has never run to completion either.
+    as an **Individual Tester** instead.
+  - **Automatic iOS builds (set up 3 Dec 2026, with the owner's permission to run Codemagic builds).** The iOS
+    workflow now triggers on every push to `main` that changes `app/**` or `codemagic.yaml` (the site build
+    rewrites `app/www/index.html`, so app changes always qualify; notes/tests-only pushes don't build;
+    a newer push cancels a queued older build). A "Declare no special encryption" step sets
+    `ITSAppUsesNonExemptEncryption = false` in the generated Info.plist, so Apple should stop asking the
+    compliance question. Individual testers are per build, so a new build reaches the owner's phone only if
+    the "Me" group gets it (Automatic Distribution in the group's Settings) or the owner is added again.
+    Codemagic is not driven by API: Claude has no Codemagic token; pushing is the trigger.
+  - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
   Railway trial on their account has expired; Vercel plus a hosted database was the alternative offered.

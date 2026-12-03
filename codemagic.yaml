@@ -1,4 +1,6 @@
-# Cloud builds for BTC5 (no Mac needed). This file must stay at the repo root; the app project is in app/. Not yet run: expect a first-build fix or two.
+# Cloud builds for BTC5 (no Mac needed). This file must stay at the repo root; the app project is in app/.
+# iOS: first successful build was #2 on 3 Dec 2026. It now starts by itself on every push to main that changes
+# app/ (src/build.py rewrites app/www/index.html whenever the site changes) or this file. Notes-only pushes don't build.
 # Before the iOS workflow can run:
 #   1. In App Store Connect, create an app record with bundle ID app.btc5.practice.
 #   2. In Codemagic > Team integrations > Developer Portal, add an App Store Connect API key
@@ -18,6 +20,18 @@ workflows:
     working_directory: app
     max_build_duration: 45
     instance_type: mac_mini_m2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'app/**'
+          - 'codemagic.yaml'
     integrations:
       app_store_connect: btc5_asc
     environment:
@@ -31,6 +45,14 @@ workflows:
         bundle_identifier: app.btc5.practice
     scripts:
       - *prepare
+      - name: Declare no special encryption
+        script: |
+          # The app only uses the HTTPS/WSS built into iOS, which is exempt. Saying so in Info.plist stops
+          # App Store Connect asking the export-compliance question for every build.
+          PLIST=ios/App/App/Info.plist
+          if ! /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"; then
+            /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
+          fi
       - name: Apply signing profiles
         script: xcode-project use-profiles
       - name: Set build number
