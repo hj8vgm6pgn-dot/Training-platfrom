@@ -178,6 +178,16 @@ const at = sec => { nowMs = sec * 1000; };
   F.kv.delete('lock:' + id);
   assert.equal(F.kv.has('lock:' + id), false);
 
+  /* deleting an account frees the name and takes it off the leaderboard */
+  {
+    const code = (await call('join', { name: 'Gone' })).body.code;
+    r = await call('remove', {}, code);
+    assert.equal(r.status, 200); assert(r.body.removed);
+    assert.equal((await call('me', null, code)).status, 401);
+    assert(!(await call('lb')).body.all.some(x => x.name === 'Gone'));
+    assert.equal((await call('join', { name: 'gone' })).status, 200, 'the name is free again');
+  }
+
   /* too many new accounts from one network */
   let last;
   for (let i = 0; i < 12; i++) last = await call('join', { name: 'p' + i });

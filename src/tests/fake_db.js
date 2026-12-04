@@ -16,6 +16,7 @@ function fakeDb() {
       case 'LTRIM': { const l = lists.get(a[0]) || []; lists.set(a[0], l.slice(Number(a[1]), Number(a[2]) + 1)); return 'OK'; }
       case 'LRANGE': return (lists.get(a[0]) || []).slice(Number(a[1]), Number(a[2]) + 1);
       case 'ZADD': zset(a[0]).set(a[2], Number(a[1])); return 1;
+      case 'ZREM': return zset(a[0]).delete(a[1]) ? 1 : 0;
       case 'ZINCRBY': { const m = zset(a[0]); m.set(a[2], (m.get(a[2]) || 0) + Number(a[1])); return String(m.get(a[2])); }
       case 'ZSCORE': return zset(a[0]).has(a[1]) ? String(zset(a[0]).get(a[1])) : null;
       case 'ZREVRANK': { const i = sorted(a[0]).findIndex(x => x[0] === a[1]); return i < 0 ? null : i; }

@@ -266,6 +266,18 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
       });
     },
 
+    /* Delete your own account: name, code, history and leaderboard places. Money in play is simply dropped (play money). */
+    async remove({ token }) {
+      return withUser(token, async ctx => {
+        const wk = 'lb:w:' + weekStart(Math.floor(nowSec()));
+        await db([['DEL', 'u:' + ctx.id], ['DEL', 'u:' + ctx.id + ':open'], ['DEL', 'u:' + ctx.id + ':hist'],
+          ['DEL', 'name:' + ctx.acct.name.toLowerCase()], ['DEL', 'tok:' + sha(normCode(token))],
+          ['ZREM', 'lb:all', ctx.id], ['ZREM', wk, ctx.id]], { tx: true });
+        ctx.dirty = false;   // nothing left to save
+        return { removed: true };
+      });
+    },
+
     async topup({ token }) {
       return withUser(token, async ctx => {
         if (ctx.acct.balance + inPlay(ctx) >= TOPUP_BELOW) throw fail(400, `Top-ups are for when you are below $${TOPUP_BELOW}.`);
@@ -296,7 +308,7 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     }
   };
 
-  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup']);
+  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'remove']);
   /* One entry point: { method, action, body, token, ip } -> { status, body } */
   async function handle({ method, action, body, token, ip }) {
     const fn = Object.prototype.hasOwnProperty.call(actions, action) ? actions[action] : null;
