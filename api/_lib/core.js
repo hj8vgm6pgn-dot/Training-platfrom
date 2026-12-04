@@ -64,15 +64,39 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     if (!id) throw fail(401, 'That code does not match an account.');
     if ((await one(['SET', 'lock:' + id, '1', 'NX', 'PX', '8000'])) !== 'OK') throw fail(409, 'Still working on your last request. Try again.');
     try {
-      const [a, o] = await db([['GET', 'u:' + id], ['GET', 'u:' + id + ':open']]);
+      const [a, o, ic, ij] = await db([['GET', 'u:' + id], ['GET', 'u:' + id + ':open'], ['GET', 'invc:' + id], ['GET', 'invj:' + id]]);
       if (!a) throw fail(401, 'That code does not match an account.');
-      const ctx = { id, acct: JSON.parse(a), open: o ? JSON.parse(o) : { rounds: {}, seq: 1 }, hist: [], lb: [], settled: [], fills: [], dirty: false };
+      const ctx = { id, acct: JSON.parse(a), open: o ? JSON.parse(o) : { rounds: {}, seq: 1 }, hist: [], lb: [], settled: [], fills: [], dirty: false,
+        invited: { played: Number(ic) || 0, joined: Number(ij) || 0 }, inviteReward: null };
       let out, err = null;
-      try { await settleDue(ctx); out = await fn(ctx); } catch (e) { err = e; }
+      try { await invites(ctx); await settleDue(ctx); out = await fn(ctx); } catch (e) { err = e; }
       if (ctx.dirty) await save(ctx);
       if (err) throw err;
       return out;
     } finally { await one(['DEL', 'lock:' + id]); }
+  }
+
+  /* Invite codes: short public codes (not the private sign-in code) that friends type or follow in a link.
+     ref:<code> -> account id. Accounts from before invites get one the first time they are loaded. */
+  async function newRef(id) {
+    for (let i = 0; i < 8; i++) {
+      const b = randomBytes(6); let r = '';
+      for (let j = 0; j < 6; j++) r += CODE_CHARS[b[j] % CODE_CHARS.length];
+      if ((await one(['SET', 'ref:' + r, id, 'NX'])) === 'OK') return r;
+    }
+    throw fail(500, 'Could not make an invite code. Try again.');
+  }
+  /* Pay the inviter for friends whose first trade has finished. Friends' requests only bump the invc:<id> counter
+     (they cannot write this account, which may be busy under its own lock); the payout happens here, under ours. */
+  async function invites(ctx) {
+    const a = ctx.acct;
+    if (!a.ref) { a.ref = await newRef(ctx.id); ctx.dirty = true; }
+    const due = Math.min(ctx.invited.played, E.INVITE_MAX), paid = a.invitesPaid || 0;
+    if (due > paid) {
+      const amount = (due - paid) * E.INVITE;
+      a.balance += amount; a.bonus = (a.bonus || 0) + amount; a.invitesPaid = due; ctx.dirty = true;
+      ctx.inviteReward = { friends: due - paid, amount };
+    }
   }
 
   async function save(ctx) {
@@ -94,6 +118,10 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     if (entry.voided) return;
     const a = ctx.acct, pl = entry.payout - entry.cost;
     a.net += pl; a.trades++;
+    if (a.invitedBy && !a.inviteDone) {   // first finished trade of an invited player: the inviter earns the bonus
+      a.inviteDone = true;
+      ctx.lb.push(['INCR', 'invc:' + a.invitedBy]);
+    }
     if (pl > 0) { a.wins++; a.streak++; if (a.streak > a.best) a.best = a.streak; } else a.streak = 0;
     const wk = 'lb:w:' + weekStart(entry.t);
     ctx.lb.push(['ZINCRBY', 'lb:all', String(pl), ctx.id], ['ZINCRBY', wk, String(pl), ctx.id], ['EXPIRE', wk, String(60 * 86400)]);
@@ -172,9 +200,10 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     const start = E.roundStart(Math.floor(nowSec()));
     const rs = ctx.open.rounds[start] || { positions: { up: null, down: null }, orders: [] };
     const out = {
-      account: { name: ctx.acct.name, balance: ctx.acct.balance, net: ctx.acct.net, trades: ctx.acct.trades, wins: ctx.acct.wins, best: ctx.acct.best, streak: ctx.acct.streak, topups: ctx.acct.topups, inPlay: inPlay(ctx), daily: ctx.acct.daily || null },
+      account: { name: ctx.acct.name, balance: ctx.acct.balance, net: ctx.acct.net, trades: ctx.acct.trades, wins: ctx.acct.wins, best: ctx.acct.best, streak: ctx.acct.streak, topups: ctx.acct.topups, inPlay: inPlay(ctx), daily: ctx.acct.daily || null,
+        invite: { code: ctx.acct.ref, joined: ctx.invited.joined, played: ctx.invited.played, paid: ctx.acct.invitesPaid || 0, bonus: E.INVITE, max: E.INVITE_MAX } },
       round: { start, positions: rs.positions, orders: rs.orders.map(o => ({ id: o.id, side: o.side, price: o.price, amount: o.amount })) },
-      settled: ctx.settled, fills: ctx.fills,
+      settled: ctx.settled, fills: ctx.fills, inviteReward: ctx.inviteReward || undefined,
       pending: Object.keys(ctx.open.rounds).filter(k => Number(k) < start).length,
       now: now()
     };
@@ -198,8 +227,19 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
       if ((await one(['SET', 'name:' + name.toLowerCase(), id, 'NX'])) !== 'OK') throw fail(409, `The name ${name} is taken. Try another.`);
       const code = newCode();
       const acct = { id, name, balance: START, net: 0, trades: 0, wins: 0, streak: 0, best: 0, topups: 0, created: Math.floor(nowSec()) };
-      await db([['SET', 'u:' + id, JSON.stringify(acct)], ['SET', 'tok:' + sha(code), id], ['ZADD', 'lb:all', '0', id]], { tx: true });
-      return withUser(code, async ctx => ({ code, state: await state(ctx, true) }));
+      // an invite code (optional): the new player starts with the bonus; the inviter earns theirs after the first trade
+      const ref = normCode(body && body.ref);
+      let inviter = null, invite;
+      if (ref) {
+        const iid = await one(['GET', 'ref:' + ref]), ia = iid && await one(['GET', 'u:' + iid]);
+        if (ia) { inviter = iid; invite = { amount: E.INVITE, from: JSON.parse(ia).name }; } else invite = false;
+      }
+      if (inviter) { acct.invitedBy = inviter; acct.balance += E.INVITE; acct.bonus = E.INVITE; }
+      acct.ref = await newRef(id);
+      const cmds = [['SET', 'u:' + id, JSON.stringify(acct)], ['SET', 'tok:' + sha(code), id], ['ZADD', 'lb:all', '0', id]];
+      if (inviter) cmds.push(['INCR', 'invj:' + inviter]);
+      await db(cmds, { tx: true });
+      return withUser(code, async ctx => ({ code, invite, state: await state(ctx, true) }));
     },
 
     async login({ body }) {
@@ -274,13 +314,22 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
       });
     },
 
+    /* Who an invite code belongs to, for the "Ana invited you" card. Only the name, which the board shows anyway. */
+    async invite({ body }) {
+      const ref = normCode(body && body.code);
+      const iid = ref && ref.length <= 12 && await one(['GET', 'ref:' + ref]), ia = iid && await one(['GET', 'u:' + iid]);
+      if (!ia) throw fail(404, 'That invite code was not found.');
+      return { name: JSON.parse(ia).name, bonus: E.INVITE };
+    },
+
     /* Delete your own account: name, code, history and leaderboard places. Money in play is simply dropped (play money). */
     async remove({ token }) {
       return withUser(token, async ctx => {
         const wk = 'lb:w:' + weekStart(Math.floor(nowSec()));
         await db([['DEL', 'u:' + ctx.id], ['DEL', 'u:' + ctx.id + ':open'], ['DEL', 'u:' + ctx.id + ':hist'],
           ['DEL', 'name:' + ctx.acct.name.toLowerCase()], ['DEL', 'tok:' + sha(normCode(token))],
-          ['ZREM', 'lb:all', ctx.id], ['ZREM', wk, ctx.id]], { tx: true });
+          ['ZREM', 'lb:all', ctx.id], ['ZREM', wk, ctx.id], ['DEL', 'ref:' + ctx.acct.ref],
+          ['DEL', 'invc:' + ctx.id], ['DEL', 'invj:' + ctx.id]], { tx: true });
         ctx.dirty = false;   // nothing left to save
         return { removed: true };
       });
@@ -370,7 +419,7 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     }
   };
 
-  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'daily', 'remove', 'ping']);
+  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'daily', 'remove', 'ping', 'invite']);
   /* One entry point: { method, action, body, token, ip } -> { status, body } */
   async function handle({ method, action, body, token, ip }) {
     const fn = Object.prototype.hasOwnProperty.call(actions, action) ? actions[action] : null;

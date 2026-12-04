@@ -28,7 +28,7 @@ let seed = 1;
 const randomBytes = n => Buffer.from(Array.from({ length: n }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256));
 const F = fakeDb();
 const core = makeCore({ db: F.db, market, now: () => nowMs, randomBytes });
-const call = (action, body, token, method) => core.handle({ method: method || (body ? 'POST' : 'GET'), action, body, token, ip: '1.2.3.4' });
+const call = (action, body, token, method, ip) => core.handle({ method: method || (body ? 'POST' : 'GET'), action, body, token, ip: ip || '1.2.3.4' });
 const at = sec => { nowMs = sec * 1000; };
 
 (async () => {
@@ -210,6 +210,52 @@ const at = sec => { nowMs = sec * 1000; };
     assert.equal(last.amount, 300, 'the ladder stops at the top step');
     nowMs = saved;
     console.log('daily reward tests passed');
+  }
+
+  /* invite bonus: the friend starts with +$500, the inviter gets +$500 after the friend's first finished trade */
+  {
+    const saved = nowMs;
+    const host = (await call('join', { name: 'Host' }, '', 'POST', '5.5.5.1')).body;
+    const ref = host.state.account.invite.code;
+    assert.match(ref, /^[A-Z0-9]{6}$/); assert.equal(host.invite, undefined);
+    assert.deepStrictEqual((await call('invite', { code: ref.toLowerCase() })).body, { name: 'Host', bonus: 500 });
+    assert.equal((await call('invite', { code: 'ZZZZZZ' })).status, 404);
+    assert.equal((await call('invite', null, '', 'GET')).status, 405);
+    const bad = (await call('join', { name: 'NoBonus', ref: 'ZZZZZZ' }, '', 'POST', '5.5.5.2')).body;
+    assert.equal(bad.invite, false); near(bad.state.account.balance, 1000);
+    const fr = (await call('join', { name: 'Friend', ref }, '', 'POST', '5.5.5.3')).body;
+    assert.deepStrictEqual(fr.invite, { amount: 500, from: 'Host' });
+    near(fr.state.account.balance, 1500); assert.equal(fr.state.account.net, 0, 'the bonus is not profit');
+    let h = (await call('me', null, host.code)).body;
+    assert.deepStrictEqual([h.account.invite.joined, h.account.invite.played, h.account.balance], [1, 0, 1000], 'nothing paid before the friend plays');
+    // the friend trades; the round settles; the next time the host is loaded the bonus arrives, once
+    const rs = Math.ceil(nowMs / 1000 / 300) * 300 + 600;
+    at(rs + 30);
+    assert.equal((await call('buy', { side: 'up', amount: 10, expect: 0.6 }, fr.code)).status, 200);
+    assert.equal((await call('buy', { side: 'down', amount: 10, expect: 0.6 }, fr.code)).status, 200);
+    at(rs + E.ROUND + 10);
+    await call('me', null, fr.code);
+    h = (await call('me', null, host.code)).body;
+    assert.deepStrictEqual(h.inviteReward, { friends: 1, amount: 500 }); near(h.account.balance, 1500); assert.equal(h.account.net, 0);
+    assert.deepStrictEqual([h.account.invite.joined, h.account.invite.played, h.account.invite.paid], [1, 1, 1]);
+    h = (await call('me', null, host.code)).body;
+    assert.equal(h.inviteReward, undefined); near(h.account.balance, 1500, 1e-6);
+    // more finished trades by the same friend pay nothing more
+    at(rs + E.ROUND + 30);
+    await call('buy', { side: 'up', amount: 10, expect: 0.6 }, fr.code);
+    at(rs + 2 * E.ROUND + 10); await call('me', null, fr.code);
+    near((await call('me', null, host.code)).body.account.balance, 1500);
+    // the cap: at most INVITE_MAX paid friends
+    const hid = F.kv.get('tok:' + require('crypto').createHash('sha256').update(host.code).digest('hex'));
+    F.kv.set('invc:' + hid, '99');
+    h = (await call('me', null, host.code)).body;
+    assert.deepStrictEqual(h.inviteReward, { friends: E.INVITE_MAX - 1, amount: (E.INVITE_MAX - 1) * 500 });
+    assert.equal((await call('me', null, host.code)).body.inviteReward, undefined);
+    // deleting the host frees the invite code
+    await call('remove', {}, host.code);
+    assert.equal((await call('invite', { code: ref })).status, 404);
+    nowMs = saved;
+    console.log('invite tests passed');
   }
 
   /* anonymous usage counts: per-day unique phones (new / returning, by app), event totals, nothing personal */

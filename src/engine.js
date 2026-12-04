@@ -115,7 +115,11 @@ const Engine = (() => {
     return { can: !done, streak, amount: DAILY[step - 1], step, next: DAILY[Math.min(streak + (done ? 1 : 0), DAILY.length) - 1] };
   }
 
+  /* Invite bonus (play money, leaderboard accounts): a friend who joins with your invite code starts with INVITE
+     extra, and you get INVITE once their first trade has finished, for up to INVITE_MAX friends. */
+  const INVITE = 500, INVITE_MAX = 20;
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats, DAILY, utcDay, daily };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats, DAILY, utcDay, daily, INVITE, INVITE_MAX };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

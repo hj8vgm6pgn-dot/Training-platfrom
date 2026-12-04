@@ -25,7 +25,7 @@
     silent: false, orderSeq: 1,
     trades: [], tradesDirty: true, crowdSeeded: false, bookSide: 'up',  // practice trade history (newest first) and the order book tab
     acct: store.get('acct', null), account: null,                        // leaderboard account ({ code, name }) and its latest totals
-    lb: null, lbState: 'loading', lbTab: 'week', codeForm: false, showCode: false
+    lb: null, lbState: 'loading', lbTab: 'week', codeForm: false, showCode: false, invite: null
   };
   if (!S.presets.includes(S.amount)) S.amount = S.presets[0];
   if (S.acct) { S.balance = S.acct.balance != null ? S.acct.balance : START_BALANCE; S.history = []; }   // the server holds the real figures
@@ -363,12 +363,50 @@
     count('share');
     const url = 'https://btc5training.vercel.app';
     const text = `I called Bitcoin ${NAME[w.result]} on BTC5 and won ${usd(w.net)} in a 5-minute round (play money). Can you beat that?`;
+    shareText(text, S.account && S.account.invite && S.account.invite.code ? inviteLink(S.account.invite.code) : url, 'Share your win');
+  }
+  /* The phone's share sheet in the apps, Web Share in browsers, otherwise copy to the clipboard. */
+  function shareText(text, url, title) {
     try {
       const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;   // iPhone/Android app
-      if (P) { Promise.resolve(P.share({ title: 'BTC5', text, url, dialogTitle: 'Share your win' })).catch(() => {}); return; }
+      if (P) { Promise.resolve(P.share({ title: 'BTC5', text, url, dialogTitle: title })).catch(() => {}); return; }
       if (navigator.share) { navigator.share({ title: 'BTC5', text, url }).catch(() => {}); return; }
       navigator.clipboard.writeText(text + ' ' + url).then(() => say('Copied. Paste it to a friend.'), () => say(url));
     } catch (e) { say(url); }
+  }
+
+  /* ---------- invite bonus (leaderboard, play money) ----------
+     A link like btc5training.vercel.app/?ref=ABC123 is remembered on the phone; the join form fills the code in and the
+     server adds the bonus (Engine.INVITE) to the new account, and to the inviter's after the friend's first finished
+     trade. App users type the code in the join form. */
+  const inviteLink = code => 'https://btc5training.vercel.app/?ref=' + code;
+  function readInviteLink() {
+    try {
+      const qs = new URLSearchParams(location.search), c = normRef(qs.get('ref'));
+      if (!c) return;
+      store.set('ref', c); qs.delete('ref');
+      history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash);
+    } catch (e) { /* no URL to read */ }
+  }
+  function normRef(c) { c = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c && c.length <= 12 ? c : ''; }
+  async function checkInvite() {
+    const c = store.get('ref', null);
+    if (!c || S.acct) { S.invite = null; renderInvite(); return; }
+    try { const r = await api('invite', { code: c }, true); S.invite = { code: c, name: r.name }; }
+    catch (e) { if (e.status === 404) store.set('ref', null); S.invite = null; }
+    renderInvite(); acctKey = ''; renderAccount();
+  }
+  function renderInvite() {
+    const card = $('inviteCard'), on = !!(S.invite && !S.acct && S.lbState !== 'off');
+    card.hidden = !on;
+    if (!on) return;
+    $('inviteTitle').textContent = `${S.invite.name} invited you`;
+    $('inviteNote').textContent = `Join the leaderboard with just a name and start with ${usd0(START_BALANCE + E.INVITE)} play money instead of ${usd0(START_BALANCE)}. ${S.invite.name} gets a bonus too once you finish your first trade.`;
+  }
+  function goJoin() {
+    S.codeForm = false; acctKey = ''; renderAccount();
+    $('lbSec').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => { const i = $('joinName'); if (i) i.focus({ preventScroll: true }); }, 400);
   }
 
   /* ---------- messages ---------- */
@@ -394,7 +432,8 @@
     try {
       const H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
       if (H) { Promise.resolve(H.notification({ type: won ? 'SUCCESS' : 'ERROR' })).catch(() => {}); return; }
-      if (navigator.vibrate) navigator.vibrate(won ? [60, 60, 60] : 250);
+      // browsers refuse vibration before the first tap on the page (and log an error), so wait for one
+      if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) navigator.vibrate(won ? [60, 60, 60] : 250);
     } catch (e) { /* no vibration available */ }
   }
   function say(text, tone) {
@@ -826,6 +865,10 @@
       say(`Limit filled: ${NAME[f.side]} at ${cents(f.price)}, no fee.`);
     }
     for (const r of st.settled || []) announce(r);
+    if (st.inviteReward) {
+      const n = st.inviteReward.friends;
+      say(`${n === 1 ? 'A friend you invited' : n + ' friends you invited'} finished a first trade: ${usd0(st.inviteReward.amount)} play money added.`, 'up'); buzz(true);
+    }
     if ((st.settled || []).length) { pendingTries = 0; loadBoard(); }
     if (st.pending && pendingTries++ < 24) setTimeout(sync, 5000);
     persist(); structure(); render();
@@ -889,10 +932,10 @@
     try { applyState(await api('topup', {})); say(`Balance topped up to ${usd0(START_BALANCE)}. Top-ups do not change your leaderboard profit.`); }
     catch (e) { say(e.message); }
   }
-  async function joinOrLogin(kind, value) {
+  async function joinOrLogin(kind, value, ref) {
     const msg = $('acctMsg'); msg.textContent = kind === 'join' ? 'Joining…' : 'Signing in…';
     try {
-      const r = await api(kind, kind === 'join' ? { name: value } : { code: value }, true);
+      const r = await api(kind, kind === 'join' ? { name: value, ref: normRef(ref) || undefined } : { code: value }, true);
       refundOpen(); persist();   // practice trades in this round go back to the practice balance, which is kept for later
       S.acct = { code: r.code || String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''), name: r.state.account.name };
       S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
@@ -901,7 +944,11 @@
       $('introCard').hidden = true; store.set('introSeen', true);
       setProduct('market');
       applyState(r.state);
-      say(kind === 'join' ? `Welcome, ${S.acct.name}! You have ${usd0(START_BALANCE)} on the leaderboard. Save your code below.` : `Signed in as ${S.acct.name}.`);
+      if (kind === 'join') { store.set('ref', null); S.invite = null; }
+      renderInvite();
+      say(kind !== 'join' ? `Signed in as ${S.acct.name}.`
+        : r.invite ? `Welcome, ${S.acct.name}! ${r.invite.from} invited you, so you start with ${usd0(r.state.account.balance)}. Save your code below.`
+        : `Welcome, ${S.acct.name}! You have ${usd0(START_BALANCE)} on the leaderboard.${r.invite === false ? ' That invite code was not found, so there is no bonus.' : ''} Save your code below.`);
       loadBoard();
     } catch (e) { msg.textContent = e.message; }
   }
@@ -910,7 +957,7 @@
     S.balance = store.get('balance', START_BALANCE); S.history = store.get('history', []);
     S.positions = { up: null, down: null }; S.orders = []; S.showCode = false;
     S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
-    say(reason); structure(); render(); loadBoard();
+    say(reason); structure(); render(); loadBoard(); checkInvite();
   }
   async function loadBoard() {
     try { const r = await api('lb', null, true); if (r.off) S.lbState = 'off'; else { S.lb = r; S.lbState = 'ok'; } }
@@ -933,12 +980,14 @@
       const you = S.lb.you && S.lb.you[S.lbTab];
       if (you && you.rank > 20) { box.append(el('div', 'lb-gap', '⋯')); box.append(row({ rank: you.rank, name: S.lb.you.name, net: you.net, me: true })); }
     }
-    renderAccount();
+    renderInvite(); renderAccount();
   }
   let acctKey = '';
   function renderAccount() {
     const a = S.account, canTop = !!(S.acct && a && a.balance + a.inPlay < 10);
-    const key = [S.lbState === 'off', !!S.acct, S.acct && S.acct.name, S.codeForm, S.showCode, canTop].join('|');
+    const inv = S.acct && a && a.invite;
+    const key = [S.lbState === 'off', !!S.acct, S.acct && S.acct.name, S.codeForm, S.showCode, canTop, S.invite && S.invite.name,
+      inv && [inv.code, inv.joined, inv.played, inv.paid].join(',')].join('|');
     if (key === acctKey) return;   // rebuilt only when something changes, so typing is never wiped
     acctKey = key;
     const box = $('acctBox'); box.textContent = '';
@@ -953,8 +1002,16 @@
       if (S.codeForm) i.autocapitalize = 'characters';
       i.setAttribute('aria-label', S.codeForm ? 'Your account code' : 'Your name on the leaderboard');
       b.type = 'submit'; f.append(i, b);
-      f.addEventListener('submit', ev => { ev.preventDefault(); joinOrLogin(S.codeForm ? 'login' : 'join', i.value); });
+      let ref = null;
+      if (!S.codeForm) {
+        ref = el('input', 'ref'); ref.id = 'joinRef'; ref.placeholder = 'Invite code (optional)'; ref.maxLength = 12;
+        ref.autocomplete = 'off'; ref.spellcheck = false; ref.autocapitalize = 'characters'; ref.value = store.get('ref', null) || '';
+        ref.setAttribute('aria-label', 'Invite code from a friend (optional)');
+        f.append(ref);
+      }
+      f.addEventListener('submit', ev => { ev.preventDefault(); joinOrLogin(S.codeForm ? 'login' : 'join', i.value, ref && ref.value); });
       box.append(f, msg);
+      if (!S.codeForm && S.invite) box.append(el('p', 'note', `${S.invite.name} invited you: you start with ${usd0(START_BALANCE + E.INVITE)} instead of ${usd0(START_BALANCE)}.`));
       if (!S.codeForm) box.append(el('p', 'note', `Join to play on the leaderboard. It is free play money and needs only a name. You start with a fresh ${usd0(START_BALANCE)}, and the BTC5 server checks every trade against live prices, so all scores are fair. Your practice balance stays on this phone for later.`));
       box.append(button('link', S.codeForm ? 'New here? Join with a name instead' : 'Joined on another phone? Sign in with your code', () => { S.codeForm = !S.codeForm; renderAccount(); }));
       return;
@@ -992,6 +1049,18 @@
       catch (e) { del.disabled = false; del.textContent = 'Delete account'; say(e.message); }
     });
     row.append(out, del); box.append(row, msg);
+    if (inv && inv.code) {
+      const w = el('div', 'invite'), t = el('p', 'acct-line'); t.append(el('b', null, 'Invite friends'));
+      const link = el('p', 'invite-link num', inviteLink(inv.code)); link.id = 'inviteLink';
+      w.append(t, link, el('p', 'note', `A friend who joins with your link, or types your code ${inv.code}, starts with ${usd0(inv.bonus)} extra play money. You get ${usd0(inv.bonus)} when their first trade finishes, for up to ${inv.max} friends. Bonuses never count as profit.`));
+      if (inv.joined) w.append(el('p', 'note', `${inv.joined} joined · ${inv.played} played · ${usd0(Math.min(inv.paid, inv.max) * inv.bonus)} earned`));
+      const btns = el('div', 'acct-btns');
+      btns.append(button('btn-line', 'Share invite', () => shareText(`Play BTC5 with me: call Bitcoin UP or DOWN every 5 minutes (free play money). Join with my link and you start with ${usd0(START_BALANCE + inv.bonus)}. Invite code ${inv.code}.`, inviteLink(inv.code), 'Invite a friend')),
+        button('btn-line', 'Copy link', () => {
+          try { navigator.clipboard.writeText(inviteLink(inv.code)).then(() => say('Invite link copied.'), () => say('Press and hold the link to copy it.')); } catch (e) { say('Press and hold the link to copy it.'); }
+        }));
+      w.append(btns); box.append(w);
+    }
   }
 
   /* ---------- simulated feed (used when no live feed is reachable) ---------- */
@@ -1110,6 +1179,8 @@
     $('roundBanner').addEventListener('click', () => { clearTimeout(bannerTimer); $('roundBanner').hidden = true; });
     $('bannerShare').addEventListener('click', ev => { ev.stopPropagation(); clearTimeout(bannerTimer); $('roundBanner').hidden = true; shareWin(); });
     $('rewardBtn').addEventListener('click', claimReward);
+    $('inviteBtn').addEventListener('click', goJoin);
+    readInviteLink();
     if (!store.get('introSeen', false) && !S.acct && !S.history.length) $('introCard').hidden = false;
     $('introBtn').addEventListener('click', () => { $('introCard').hidden = true; store.set('introSeen', true); renderReward(); });
     setInterval(renderReward, 30000);   // a new UTC day brings a new reward without reopening the app
@@ -1134,7 +1205,7 @@
     }, 250);
     connect(0, false);
     for (const k of ['week', 'all']) $('lbTab-' + k).addEventListener('click', () => { S.lbTab = k; renderBoard(); });
-    loadBoard(); sync();
+    loadBoard(); sync(); checkInvite();
     setInterval(() => { if (S.acct && !document.hidden) sync(); }, 30000);
     setInterval(() => { if (!document.hidden) loadBoard(); }, 60000);
     document.addEventListener('visibilitychange', () => {

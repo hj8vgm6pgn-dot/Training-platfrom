@@ -37,7 +37,7 @@ Practice only. Nothing takes deposits.
   Hand-written, not built by `src/build.py`; reads `/api/btc5?a=stats`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
-  me, buy, limit, cancel, sell, topup, daily, remove, ping, stats). Logic in `api/_lib/core.js` (pure; database and prices passed in);
+  me, buy, limit, cancel, sell, topup, daily, remove, ping, stats, invite). Logic in `api/_lib/core.js` (pure; database and prices passed in);
   `api/_lib/services.js` talks to Upstash Redis (env `KV_REST_API_URL`/`KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*`
   names) and Binance candles (`data-api.binance.vision`, then `api.binance.com`). `api/_lib/engine.js` is a copy of
   `src/engine.js` written by `src/build.py`: do not edit it. `vercel.json` runs functions in Frankfurt (`fra1`).
@@ -46,6 +46,8 @@ Practice only. Nothing takes deposits.
   about 20 s; it needs Node. The other smoke tests answer the API with `{off: true}`.
 - `src/tests/smoke_live.py <abs index.html>`: fakes the iPhone app (Capacitor + a recording BTC5LiveActivity plugin)
   on a fake live feed and fake clock; checks the Live Activity start/updates/removal/result calls.
+- `src/tests/smoke_invite.py <abs index.html> <shot.png>`: two phones against dev_server.js: invite link, "Host invited
+  you" card, join with the bonus, the friend's first trade (a sale) paying the host, and a wrong code. About 20 s.
 - `src/tests/smoke_daily.py <abs index.html>`: welcome card and daily reward (practice), across a reload and a new UTC day.
 - `.github/workflows/tests.yml`: GitHub Actions runs the build check (committed index.html must match `src/`) and every
   test above on each push and pull request. A red cross on GitHub means a pushed change broke something. Vercel still
@@ -199,7 +201,16 @@ Practice only. Nothing takes deposits.
   hour, event counts capped at 200 per ping. GET `stats` returns 30 days plus 7/30-day unique players (PFCOUNT union)
   and the leaderboard account count; it is public (aggregate counts only). A "Privacy" entry in How it works explains it.
   For the App Store privacy form: "Usage data / product interaction, not linked to the user, not used for tracking".
-- Still to do: invite bonus.
+- **Invite bonus** (leaderboard accounts only; practice has no identity to reward). `Engine.INVITE` = $500,
+  `INVITE_MAX` = 20. Every account has a short public invite code `acct.ref` (6 chars, `ref:<code>` -> id; made at join,
+  or on first load for older accounts), separate from the private sign-in code. Link: `btc5training.vercel.app/?ref=CODE`;
+  the app stores it (`btc5.ref`), strips it from the address, asks POST `invite` for the inviter's name ("Ana invited
+  you" card) and pre-fills the join form's optional "Invite code" field (app users type it). Join with `ref`: the friend
+  starts with $1,500 (`acct.invitedBy`, `acct.bonus`) and `invj:<inviter>` counts the join. The friend's first finished
+  trade (settled or sold; `record()`) bumps `invc:<inviter>` once (`acct.inviteDone`); the inviter is paid in their own
+  next request (`invites()` under their lock, `acct.invitesPaid`), and the reply carries `inviteReward`. Bonuses never
+  count as profit, so they cannot move anyone up the board. Deleting an account frees its code.
+- Next ideas (not agreed yet): tabs (Trade / Stats / Ranks), achievements, push notification when a round ends.
 
 ## Direction for real money (nothing built)
 

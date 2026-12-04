@@ -39,6 +39,8 @@ jobs:
           python src/tests/smoke_daily.py "$F"
       - name: Leaderboard end-to-end test (real server code, fake prices)
         run: python src/tests/smoke_ranked.py "$PWD/index.html" /tmp/ranked.png
+      - name: Invite bonus end-to-end test (two phones, real server code)
+        run: python src/tests/smoke_invite.py "$PWD/index.html" /tmp/invite.png
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
