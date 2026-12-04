@@ -210,7 +210,14 @@ Practice only. Nothing takes deposits.
   trade (settled or sold; `record()`) bumps `invc:<inviter>` once (`acct.inviteDone`); the inviter is paid in their own
   next request (`invites()` under their lock, `acct.invitesPaid`), and the reply carries `inviteReward`. Bonuses never
   count as profit, so they cannot move anyone up the board. Deleting an account frees its code.
-- Next ideas (not agreed yet): tabs (Trade / Stats / Ranks), achievements, push notification when a round ends.
+- Ideas list (4 Dec 2026), parked by the owner ("keep those for now"); do not start without being asked:
+  1. Store launch: privacy policy page (both stores need its URL), store listings and wording, store-size screenshots.
+  2. Phone notifications: "your round ended" and an opt-in daily reward reminder (local notifications, no server).
+  3. Friends leagues: private boards built on invite codes.
+  4. Share a win as an image (chart, side, result) carrying the invite link.
+  5. Bottom tabs (Trade / Ranks / Me) instead of one long page.
+  Later: achievements and levels, a trading-style insights card, weekly champions, more languages, uptime alerts.
+  Advice given: watch the stats for a week or two first; low return rate -> 2 first, low sharing -> 3 and 4.
 
 ## Direction for real money (nothing built)
 
