@@ -140,6 +140,10 @@ Practice only. Nothing takes deposits.
   Update same day: Google emailed "Your identity has been verified" and "Trader status declaration confirmed".
   Left: device check (owner's old Motorola) and phone number. A daily read-only scheduled task
   "btc5-play-console-check" (10:05) reports the status. The Gmail connector now reads the Play account's inbox.
+- 4 Dec 2026: HISTORY REWRITTEN (author email of 5 early commits replaced with the GitHub no-reply address) and
+  the repo made PUBLIC. Any older clone must be reset before committing: `git fetch origin && git reset --hard
+  origin/main` (after saving uncommitted work). Never commit personal emails, tokens or the keystore: anyone can read
+  this repo. Use the repo-local identity Claude <noreply@anthropic.com> or the owner's GitHub no-reply address.
 - 4 Dec 2026: the owner set up a TestFlight external group "Friends" and submitted it for Beta App Review;
   after approval they enable the public link to share with friends.
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
