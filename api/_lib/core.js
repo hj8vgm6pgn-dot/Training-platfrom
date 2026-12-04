@@ -164,7 +164,7 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     const start = E.roundStart(Math.floor(nowSec()));
     const rs = ctx.open.rounds[start] || { positions: { up: null, down: null }, orders: [] };
     const out = {
-      account: { name: ctx.acct.name, balance: ctx.acct.balance, net: ctx.acct.net, trades: ctx.acct.trades, wins: ctx.acct.wins, best: ctx.acct.best, streak: ctx.acct.streak, topups: ctx.acct.topups, inPlay: inPlay(ctx) },
+      account: { name: ctx.acct.name, balance: ctx.acct.balance, net: ctx.acct.net, trades: ctx.acct.trades, wins: ctx.acct.wins, best: ctx.acct.best, streak: ctx.acct.streak, topups: ctx.acct.topups, inPlay: inPlay(ctx), daily: ctx.acct.daily || null },
       round: { start, positions: rs.positions, orders: rs.orders.map(o => ({ id: o.id, side: o.side, price: o.price, amount: o.amount })) },
       settled: ctx.settled, fills: ctx.fills,
       pending: Object.keys(ctx.open.rounds).filter(k => Number(k) < start).length,
@@ -286,6 +286,18 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
       });
     },
 
+    /* Daily reward: once per UTC day, more on consecutive days (Engine.daily). Play money added to the balance;
+       like a top-up it never counts as leaderboard profit. */
+    async daily({ token }) {
+      return withUser(token, async ctx => {
+        const day = E.utcDay(Math.floor(nowSec())), d = E.daily(ctx.acct.daily || null, day);
+        if (!d.can) throw fail(409, "You have already collected today's reward. The next one is ready after 00:00 UTC.");
+        ctx.acct.balance += d.amount; ctx.acct.bonus = (ctx.acct.bonus || 0) + d.amount;
+        ctx.acct.daily = { day, streak: d.streak }; ctx.dirty = true;
+        return Object.assign(await state(ctx), { reward: { amount: d.amount, streak: d.streak } });
+      });
+    },
+
     /* Leaderboard: this week and all time, ranked by profit from settled trades. Top-ups never count. */
     async lb({ token }) {
       const wk = weekStart(Math.floor(nowSec()));
@@ -308,7 +320,7 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     }
   };
 
-  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'remove']);
+  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'daily', 'remove']);
   /* One entry point: { method, action, body, token, ip } -> { status, body } */
   async function handle({ method, action, body, token, ip }) {
     const fn = Object.prototype.hasOwnProperty.call(actions, action) ? actions[action] : null;

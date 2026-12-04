@@ -102,7 +102,20 @@ const Engine = (() => {
     return { trades, wins, winRate: trades ? wins / trades : 0, net: r2(net), bestStreak: best, streak: run };
   }
 
+
+  /* Daily reward (play money). Days are UTC days (day number = floor(seconds / 86400)). Collecting on
+     consecutive days climbs the ladder; after the last step it stays there. Missing a day starts again at
+     step 1 and nothing is taken away. last: { day, streak } of the last collection, or null. */
+  const DAILY = [25, 50, 75, 100, 150, 200, 300];
+  const utcDay = sec => Math.floor(sec / 86400);
+  function daily(last, day) {
+    const done = !!last && last.day === day;
+    const streak = done ? last.streak : last && last.day === day - 1 ? last.streak + 1 : 1;
+    const step = Math.min(streak, DAILY.length);
+    return { can: !done, streak, amount: DAILY[step - 1], step, next: DAILY[Math.min(streak + (done ? 1 : 0), DAILY.length) - 1] };
+  }
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats, DAILY, utcDay, daily };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;

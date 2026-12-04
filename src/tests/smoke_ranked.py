@@ -102,6 +102,20 @@ async def main():
             await page.click('#acctBox form button'); await wait_text('#acctBox', 'Playing as Tester')
             assert await t('#balance') == bal
             print('signed out and back in with the code')
+
+            # daily reward on the leaderboard: the server adds it to the leaderboard balance, not to profit
+            await wait_text('#rewardCard', 'leaderboard balance')
+            money = lambda s: float(s.replace('$', '').replace(',', ''))
+            await page.click('#rewardBtn'); await wait_text('#tradeMsg', 'play money added')
+            assert abs(money(await t('#balance')) - (money(bal) + 25)) < 0.006, (await t('#balance'), bal)
+            assert not await page.is_visible('#rewardCard') and '$50' in await t('#dailyLine')
+            print('leaderboard daily reward ok:', await t('#balance'))
+
+            # deleting the account: two taps, back to practice money, gone from the board
+            await page.click('#acctBox button:has-text("Delete account")'); await page.click('#acctBox button:has-text("Tap again")')
+            await wait_text('#inPlay', 'Practice money'); await wait_text('#tradeMsg', 'deleted')
+            await page.wait_for_function("!document.querySelector('#lb').textContent.includes('Tester')", timeout=8000)
+            print('account deleted')
             print('errors', errs)
             assert not errs, errs
             await b.close()

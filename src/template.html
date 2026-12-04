@@ -91,6 +91,21 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; f
 .banner small { font-size: 11px; color: var(--muted); }
 @keyframes pop { from { opacity: 0; transform: translate(-50%, -8px); } }
 .note { margin: 0; font-size: 12px; color: var(--muted); }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.card-head b { font-size: 16px; font-weight: 800; }
+.card .btn-solid { align-self: stretch; padding: 12px 16px; font-size: 14px; }
+.reward { border-color: var(--up); }
+.reward-steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.rstep { border: 1px solid var(--line); border-radius: 4px; padding: 6px 0; text-align: center; font: 500 11px var(--font-num); color: var(--muted); min-width: 0; }
+.rstep.done { background: var(--raise); color: var(--text); }
+.rstep.today { border-color: var(--up); color: var(--up); font-weight: 600; }
+.intro ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13.5px; }
+.intro ol b { color: var(--text); }
+.banner-btns { display: flex; gap: 8px; margin-top: 6px; }
+.daily-line { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.daily-line b { color: var(--text); font-weight: 600; }
+.danger { border-color: var(--down); color: var(--down); }
 
 section h2 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted); letter-spacing: 0; text-transform: none; }
@@ -193,10 +208,26 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
   </header>
 
   <div class="banner" id="roundBanner" role="status" aria-live="polite" hidden>
-    <b id="bannerTitle"></b><span class="num" id="bannerResult"></span><span class="num" id="bannerSub"></span><small>Tap to close</small>
+    <b id="bannerTitle"></b><span class="num" id="bannerResult"></span><span class="num" id="bannerSub"></span><div class="banner-btns" id="bannerBtns" hidden><button type="button" class="btn-line" id="bannerShare">Share my win</button></div><small>Tap to close</small>
   </div>
 
   <main>
+    <div class="card intro" id="introCard" hidden>
+      <div class="card-head"><b>New here? It takes 10 seconds</b></div>
+      <ol>
+        <li>A new round starts <b>every 5 minutes</b>. Bitcoin's price at the start is the <b>price to beat</b>.</li>
+        <li>Tap <b>UP</b> if you think it ends at or above that price, <b>DOWN</b> if below. The button shows the price of a share; a winning share pays <b>$1</b>.</li>
+        <li>Change your mind? <b>Sell</b> any time before the last 5 seconds. It is all <b>play money</b>.</li>
+      </ol>
+      <button type="button" class="btn-solid" id="introBtn">Got it, let me play</button>
+    </div>
+
+    <div class="card reward" id="rewardCard" hidden>
+      <div class="card-head"><b>Daily reward</b><span class="label" id="rewardDay"></span></div>
+      <div class="reward-steps" id="rewardSteps"></div>
+      <button type="button" class="btn-solid" id="rewardBtn">Collect</button>
+      <p class="note" id="rewardNote"></p>
+    </div>
     <div class="product" id="productBox">
       <div class="seg" role="group" aria-label="Game type">
         <button type="button" id="prodMarket" aria-pressed="true">Market</button>
@@ -237,6 +268,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 
     <section aria-labelledby="h-hist">
       <h2 class="label" id="h-hist"><span>Your trades</span><span id="histSummary"></span></h2>
+      <p class="daily-line" id="dailyLine" hidden></p>
       <div class="stats" id="stats" hidden></div>
       <div class="rows" id="history"></div>
     </section>
@@ -278,6 +310,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>UP chance</dt><dd>The line under the chart shows how likely UP looked through the round, from the same model that sets the prices. The dashed line is 50%.</dd></div>
         <div><dt>Your stats</dt><dd>Profit, win rate and best streak count your settled trades (your last 500). A position sold early at a profit counts as a win. Money returned to you is not counted. Resetting the practice balance clears them.</dd></div>
         <div><dt>Leaderboard</dt><dd>Join with a name to play on the leaderboard: a separate play-money balance of $1,000 whose trades the BTC5 server checks against live Binance prices and settles itself, so every score is fair. Players are ranked by profit from settled trades, this week (from Monday 00:00 UTC) and all time. If you run low you can top up, which never counts as profit. Your account is a private code with no email: save it to sign in on another phone. Signing out returns you to your practice balance on this phone.</dd></div>
+        <div><dt>Daily reward</dt><dd>Open BTC5 once a day to collect free play money: $25 on the first day, rising each day in a row up to $300 on day 7 and every day after. Missing a day starts again at $25; nothing is taken away. Days change at 00:00 UTC. On the leaderboard the reward goes to your leaderboard balance and, like a top-up, never counts as profit.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>

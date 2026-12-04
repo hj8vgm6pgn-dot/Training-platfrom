@@ -188,6 +188,30 @@ const at = sec => { nowMs = sec * 1000; };
     assert.equal((await call('join', { name: 'gone' })).status, 200, 'the name is free again');
   }
 
+  /* daily reward: once per UTC day, climbing on consecutive days, never counted as profit */
+  {
+    const code = (await call('join', { name: 'Daily' })).body.code;
+    const day0 = Math.ceil(nowMs / 86400000) * 86400;   // next UTC midnight
+    const saved = nowMs;
+    at(day0 + 3600);
+    r = await call('daily', {}, code);
+    assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepStrictEqual(r.body.reward, { amount: 25, streak: 1 });
+    near(r.body.account.balance, 1025); assert.equal(r.body.account.net, 0, 'a reward is not profit');
+    assert.deepStrictEqual(r.body.account.daily, { day: day0 / 86400, streak: 1 });
+    assert.equal((await call('daily', {}, code)).status, 409, 'once a day');
+    assert.equal((await call('daily', null, code)).status, 405);
+    at(day0 + 86400 + 60);
+    r = await call('daily', {}, code); assert.deepStrictEqual(r.body.reward, { amount: 50, streak: 2 }); near(r.body.account.balance, 1075);
+    at(day0 + 4 * 86400 + 60);   // skipped two days: back to the first step, nothing taken away
+    r = await call('daily', {}, code); assert.deepStrictEqual(r.body.reward, { amount: 25, streak: 1 }); near(r.body.account.balance, 1100);
+    assert(!(await call('lb')).body.all.some(x => x.name === 'Daily' && x.net !== 0));
+    let last = null;
+    for (let i = 0; i < 9; i++) last = E.daily(last && { day: i - 1, streak: last.streak }, i);
+    assert.equal(last.amount, 300, 'the ladder stops at the top step');
+    nowMs = saved;
+    console.log('daily reward tests passed');
+  }
+
   /* too many new accounts from one network */
   let last;
   for (let i = 0; i < 12; i++) last = await call('join', { name: 'p' + i });

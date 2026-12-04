@@ -35,7 +35,7 @@ Practice only. Nothing takes deposits.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
-  me, buy, limit, cancel, sell, topup, remove). Logic in `api/_lib/core.js` (pure; database and prices passed in);
+  me, buy, limit, cancel, sell, topup, daily, remove). Logic in `api/_lib/core.js` (pure; database and prices passed in);
   `api/_lib/services.js` talks to Upstash Redis (env `KV_REST_API_URL`/`KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*`
   names) and Binance candles (`data-api.binance.vision`, then `api.binance.com`). `api/_lib/engine.js` is a copy of
   `src/engine.js` written by `src/build.py`: do not edit it. `vercel.json` runs functions in Frankfurt (`fra1`).
@@ -44,6 +44,10 @@ Practice only. Nothing takes deposits.
   about 20 s; it needs Node. The other smoke tests answer the API with `{off: true}`.
 - `src/tests/smoke_live.py <abs index.html>`: fakes the iPhone app (Capacitor + a recording BTC5LiveActivity plugin)
   on a fake live feed and fake clock; checks the Live Activity start/updates/removal/result calls.
+- `src/tests/smoke_daily.py <abs index.html>`: welcome card and daily reward (practice), across a reload and a new UTC day.
+- `.github/workflows/tests.yml`: GitHub Actions runs the build check (committed index.html must match `src/`) and every
+  test above on each push and pull request. A red cross on GitHub means a pushed change broke something. Vercel still
+  deploys main regardless, so run the tests locally before pushing as before.
 
 ## How the product works (decisions already made)
 
@@ -170,6 +174,21 @@ Practice only. Nothing takes deposits.
   ios_signing picks it up by bundle-ID prefix.
   Agreed order after this: daily login reward (play money), metrics, then invite bonus. Owner's friend suggested
   "dark patterns"; Claude advised keeping to friendly mechanics (no fake urgency or punishing streak loss).
+
+## Engagement features (added 4 Dec 2026, owner asked to make the app "10x better")
+
+- **Daily reward** (the first of the agreed order). `Engine.daily`: $25, 50, 75, 100, 150, 200, 300 on consecutive UTC
+  days, then $300 every day; missing a day restarts at $25 and takes nothing away (friendly by design, no fake urgency).
+  Practice: stored on the phone (`btc5.daily`). Leaderboard: server action `daily` adds it to the leaderboard balance,
+  kept in `acct.daily` and `acct.bonus`; never counts as profit. Shown as a card at the top when available, then a
+  "collected · N days in a row · $X tomorrow" line above the stats.
+- **Welcome card** for new players (no history, not signed in): three plain steps, closed with "Got it" (`btc5.introSeen`).
+  The reward card waits until it is closed. Inline, not a pop-up, so it never blocks trading.
+- **Share my win** button on the round-end banner after a win: Capacitor Share plugin in the apps (`@capacitor/share`
+  added to app/package.json), Web Share in browsers, otherwise copies the text and link.
+- **Delete account** button for leaderboard accounts (two taps, calls `remove`). Apple requires in-app deletion for apps
+  that create accounts.
+- Still to do, in the agreed order: metrics, then invite bonus.
 
 ## Direction for real money (nothing built)
 

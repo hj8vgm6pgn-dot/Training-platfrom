@@ -1,0 +1,48 @@
+# Runs every BTC5 test on each push and pull request, so a broken change shows a red cross on GitHub
+# (and an email to whoever pushed it). The live site still deploys from main on Vercel; this is the alarm bell.
+name: Tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          # The smoke tests use the runner's Google Chrome; download Chromium only if it is missing.
+          [ -x /usr/bin/google-chrome ] || python -m playwright install --with-deps chromium
+      - name: The committed site matches src/ (someone edited index.html by hand or forgot to rebuild)
+        run: |
+          python src/build.py
+          git diff --exit-code -- index.html app/www/index.html api/_lib/engine.js
+      - name: Engine tests
+        run: node src/tests/test_engine.js
+      - name: Server tests
+        run: node src/tests/test_server.js
+      - name: Browser smoke tests (phone screen, fake clock)
+        run: |
+          F="$PWD/index.html"
+          python src/tests/smoke.py "$F" /tmp/smoke.png
+          python src/tests/smoke_pool.py "$F" /tmp/pool.png
+          python src/tests/smoke_live.py "$F"
+          python src/tests/smoke_daily.py "$F"
+      - name: Leaderboard end-to-end test (real server code, fake prices)
+        run: python src/tests/smoke_ranked.py "$PWD/index.html" /tmp/ranked.png
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: /tmp/*.png
+          if-no-files-found: ignore

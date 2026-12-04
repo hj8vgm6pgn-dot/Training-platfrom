@@ -305,6 +305,71 @@
     liveCall('end', r && r.result ? { result: r.result, net: r.net, close: r.close } : {});
   }
 
+  /* ---------- daily reward (play money) ----------
+     Practice: remembered on this phone. Leaderboard: the server keeps it (account.daily) and adds the reward to the
+     leaderboard balance, never to profit. Same ladder both ways (Engine.daily). */
+  let rewardBusy = false, rewardKey = '';
+  function rewardState() {
+    const day = E.utcDay(Math.floor(nowSec()));
+    if (S.acct) return S.account ? { day, d: E.daily(S.account.daily || null, day) } : null;
+    return { day, d: E.daily(store.get('daily', null), day) };
+  }
+  function renderReward() {
+    const r = rewardState(), introOpen = !$('introCard').hidden;
+    const key = r ? [r.day, r.d.can, r.d.streak, !!S.acct, introOpen].join('|') : 'none';
+    if (key === rewardKey) return;
+    rewardKey = key;
+    const card = $('rewardCard'), line = $('dailyLine');
+    card.hidden = !r || !r.d.can || introOpen;
+    line.hidden = !r || r.d.can;
+    if (!r) return;
+    const d = r.d, nextAmt = E.DAILY[Math.min(d.step, E.DAILY.length - 1)];
+    if (!d.can) {
+      line.textContent = '';
+      line.append('Daily reward collected', d.streak > 1 ? ` · ${d.streak} days in a row` : '', ' · ', el('b', null, usd0(nextAmt)), ' tomorrow');
+      return;
+    }
+    $('rewardDay').textContent = d.streak > 1 ? `${d.streak} days in a row` : 'Day 1';
+    const steps = $('rewardSteps'); steps.textContent = '';
+    E.DAILY.forEach((v, i) => steps.append(el('span', 'rstep' + (i < d.step - 1 ? ' done' : i === d.step - 1 ? ' today' : ''), usd0(v))));
+    $('rewardBtn').textContent = `Collect ${usd0(d.amount)}`;
+    $('rewardNote').textContent = (S.acct ? 'Goes to your leaderboard balance and never counts as profit. ' : 'Free play money. ')
+      + `Come back tomorrow for ${usd0(nextAmt)}. Missing a day starts again at ${usd0(E.DAILY[0])}.`;
+  }
+  function rewardDone(amount, streak) {
+    const next = E.DAILY[Math.min(streak, E.DAILY.length - 1)];
+    say(`${usd0(amount)} play money added${streak > 1 ? ` (${streak} days in a row)` : ''}. Come back tomorrow for ${usd0(next)}.`, 'up');
+    buzz(true);
+  }
+  async function claimReward() {
+    const r = rewardState();
+    if (!r || !r.d.can || rewardBusy) return;
+    if (S.acct) {
+      rewardBusy = true; $('rewardBtn').disabled = true;
+      try { const st = await api('daily', {}); applyState(st); rewardDone(st.reward.amount, st.reward.streak); }
+      catch (e) { say(e.message); if (e.status === 409) sync(); }
+      finally { rewardBusy = false; $('rewardBtn').disabled = false; rewardKey = ''; renderReward(); }
+      return;
+    }
+    S.balance += r.d.amount; store.set('daily', { day: r.day, streak: r.d.streak });
+    persist(); rewardDone(r.d.amount, r.d.streak);
+    $('balance').textContent = usd(S.balance); renderReward();
+  }
+
+  /* ---------- sharing a win ---------- */
+  let lastWin = null;
+  function shareWin() {
+    const w = lastWin; if (!w) return;
+    const url = 'https://btc5training.vercel.app';
+    const text = `I called Bitcoin ${NAME[w.result]} on BTC5 and won ${usd(w.net)} in a 5-minute round (play money). Can you beat that?`;
+    try {
+      const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;   // iPhone/Android app
+      if (P) { Promise.resolve(P.share({ title: 'BTC5', text, url, dialogTitle: 'Share your win' })).catch(() => {}); return; }
+      if (navigator.share) { navigator.share({ title: 'BTC5', text, url }).catch(() => {}); return; }
+      navigator.clipboard.writeText(text + ' ' + url).then(() => say('Copied. Paste it to a friend.'), () => say(url));
+    } catch (e) { say(url); }
+  }
+
   /* ---------- messages ---------- */
   let sayTimer = null, bannerTimer = null;
   /* Big result card when a round you were in closes; tap to close, or it goes after 6 seconds. */
@@ -316,8 +381,10 @@
     r.textContent = net > 0.005 ? `You won ${usd(net)}` : net < -0.005 ? `You lost ${usd(-net)}` : 'You broke even';
     r.dataset.side = net >= 0 ? 'up' : 'down';
     $('bannerSub').textContent = `Closed at ${usd(close)} · price to beat ${usd(open)}`;
+    const won = net > 0.005;
+    lastWin = won ? { result, net } : null; $('bannerBtns').hidden = !won;
     b.hidden = false;
-    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 6000);
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, won ? 10000 : 6000);
     buzz(net >= 0);
   }
   /* Vibration: the iPhone app uses Capacitor's Haptics plugin; Android browsers use navigator.vibrate;
@@ -531,7 +598,7 @@
     }
 
     $('resetBtn').hidden = !!S.acct;
-    renderBoard();
+    renderBoard(); renderReward();
 
     const am = $('amounts'); am.textContent = '';
     S.presets.forEach(v => {
@@ -691,7 +758,7 @@
      practice balance stays on the phone untouched and comes back after signing out. */
   const API = CFG.api || (location.hostname === 'btc5training.vercel.app' ? '/api/btc5' : 'https://btc5training.vercel.app/api/btc5');
   const fmtCode = c => (c || '').match(/.{1,4}/g).join('-');
-  let apiChain = Promise.resolve(), lastSync = 0, pendingTries = 0, signOutArmed = null;
+  let apiChain = Promise.resolve(), lastSync = 0, pendingTries = 0, signOutArmed = null, deleteArmed = null;
   /* Requests that change the account run one at a time, in order (solo requests skip the queue). */
   function api(action, body, solo) {
     const run = async () => {
@@ -794,6 +861,7 @@
       S.acct = { code: r.code || String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''), name: r.state.account.name };
       S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
       S.codeForm = false; S.showCode = kind === 'join';
+      $('introCard').hidden = true; store.set('introSeen', true);
       setProduct('market');
       applyState(r.state);
       say(kind === 'join' ? `Welcome, ${S.acct.name}! You have ${usd0(START_BALANCE)} on the leaderboard. Save your code below.` : `Signed in as ${S.acct.name}.`);
@@ -875,7 +943,18 @@
       }
       clearTimeout(signOutArmed); signOutArmed = null; leave('Signed out. You are back to practice money.');
     });
-    row.append(out); box.append(row, msg);
+    const del = button('btn-line danger', 'Delete account', async () => {
+      if (!deleteArmed) {
+        del.textContent = 'Tap again to delete';
+        say('Deleting removes your name, code, history and leaderboard places for good. Your practice balance on this phone stays.');
+        deleteArmed = setTimeout(() => { deleteArmed = null; del.textContent = 'Delete account'; }, 4000);
+        return;
+      }
+      clearTimeout(deleteArmed); deleteArmed = null; del.disabled = true;
+      try { await api('remove', {}); leave('Your leaderboard account was deleted. You are back to practice money.'); }
+      catch (e) { del.disabled = false; del.textContent = 'Delete account'; say(e.message); }
+    });
+    row.append(out, del); box.append(row, msg);
   }
 
   /* ---------- simulated feed (used when no live feed is reachable) ---------- */
@@ -992,6 +1071,11 @@
     $('editForm').addEventListener('submit', savePresets);
     $('resetBtn').addEventListener('click', resetBalance);
     $('roundBanner').addEventListener('click', () => { clearTimeout(bannerTimer); $('roundBanner').hidden = true; });
+    $('bannerShare').addEventListener('click', ev => { ev.stopPropagation(); clearTimeout(bannerTimer); $('roundBanner').hidden = true; shareWin(); });
+    $('rewardBtn').addEventListener('click', claimReward);
+    if (!store.get('introSeen', false) && !S.acct && !S.history.length) $('introCard').hidden = false;
+    $('introBtn').addEventListener('click', () => { $('introCard').hidden = true; store.set('introSeen', true); renderReward(); });
+    setInterval(renderReward, 30000);   // a new UTC day brings a new reward without reopening the app
     $('prodMarket').addEventListener('click', () => setProduct('market'));
     $('prodPool').addEventListener('click', () => setProduct('pool'));
     for (const s of SIDES) $('bookTab-' + s).addEventListener('click', () => { S.bookSide = s; render(); });

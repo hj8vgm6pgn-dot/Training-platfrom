@@ -91,6 +91,21 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; f
 .banner small { font-size: 11px; color: var(--muted); }
 @keyframes pop { from { opacity: 0; transform: translate(-50%, -8px); } }
 .note { margin: 0; font-size: 12px; color: var(--muted); }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.card-head b { font-size: 16px; font-weight: 800; }
+.card .btn-solid { align-self: stretch; padding: 12px 16px; font-size: 14px; }
+.reward { border-color: var(--up); }
+.reward-steps { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.rstep { border: 1px solid var(--line); border-radius: 4px; padding: 6px 0; text-align: center; font: 500 11px var(--font-num); color: var(--muted); min-width: 0; }
+.rstep.done { background: var(--raise); color: var(--text); }
+.rstep.today { border-color: var(--up); color: var(--up); font-weight: 600; }
+.intro ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13.5px; }
+.intro ol b { color: var(--text); }
+.banner-btns { display: flex; gap: 8px; margin-top: 6px; }
+.daily-line { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.daily-line b { color: var(--text); font-weight: 600; }
+.danger { border-color: var(--down); color: var(--down); }
 
 section h2 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted); letter-spacing: 0; text-transform: none; }
@@ -193,10 +208,26 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
   </header>
 
   <div class="banner" id="roundBanner" role="status" aria-live="polite" hidden>
-    <b id="bannerTitle"></b><span class="num" id="bannerResult"></span><span class="num" id="bannerSub"></span><small>Tap to close</small>
+    <b id="bannerTitle"></b><span class="num" id="bannerResult"></span><span class="num" id="bannerSub"></span><div class="banner-btns" id="bannerBtns" hidden><button type="button" class="btn-line" id="bannerShare">Share my win</button></div><small>Tap to close</small>
   </div>
 
   <main>
+    <div class="card intro" id="introCard" hidden>
+      <div class="card-head"><b>New here? It takes 10 seconds</b></div>
+      <ol>
+        <li>A new round starts <b>every 5 minutes</b>. Bitcoin's price at the start is the <b>price to beat</b>.</li>
+        <li>Tap <b>UP</b> if you think it ends at or above that price, <b>DOWN</b> if below. The button shows the price of a share; a winning share pays <b>$1</b>.</li>
+        <li>Change your mind? <b>Sell</b> any time before the last 5 seconds. It is all <b>play money</b>.</li>
+      </ol>
+      <button type="button" class="btn-solid" id="introBtn">Got it, let me play</button>
+    </div>
+
+    <div class="card reward" id="rewardCard" hidden>
+      <div class="card-head"><b>Daily reward</b><span class="label" id="rewardDay"></span></div>
+      <div class="reward-steps" id="rewardSteps"></div>
+      <button type="button" class="btn-solid" id="rewardBtn">Collect</button>
+      <p class="note" id="rewardNote"></p>
+    </div>
     <div class="product" id="productBox">
       <div class="seg" role="group" aria-label="Game type">
         <button type="button" id="prodMarket" aria-pressed="true">Market</button>
@@ -237,6 +268,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
 
     <section aria-labelledby="h-hist">
       <h2 class="label" id="h-hist"><span>Your trades</span><span id="histSummary"></span></h2>
+      <p class="daily-line" id="dailyLine" hidden></p>
       <div class="stats" id="stats" hidden></div>
       <div class="rows" id="history"></div>
     </section>
@@ -278,6 +310,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>UP chance</dt><dd>The line under the chart shows how likely UP looked through the round, from the same model that sets the prices. The dashed line is 50%.</dd></div>
         <div><dt>Your stats</dt><dd>Profit, win rate and best streak count your settled trades (your last 500). A position sold early at a profit counts as a win. Money returned to you is not counted. Resetting the practice balance clears them.</dd></div>
         <div><dt>Leaderboard</dt><dd>Join with a name to play on the leaderboard: a separate play-money balance of $1,000 whose trades the BTC5 server checks against live Binance prices and settles itself, so every score is fair. Players are ranked by profit from settled trades, this week (from Monday 00:00 UTC) and all time. If you run low you can top up, which never counts as profit. Your account is a private code with no email: save it to sign in on another phone. Signing out returns you to your practice balance on this phone.</dd></div>
+        <div><dt>Daily reward</dt><dd>Open BTC5 once a day to collect free play money: $25 on the first day, rising each day in a row up to $300 on day 7 and every day after. Missing a day starts again at $25; nothing is taken away. Days change at 00:00 UTC. On the leaderboard the reward goes to your leaderboard balance and, like a top-up, never counts as profit.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>
@@ -426,8 +459,21 @@ const Engine = (() => {
     return { trades, wins, winRate: trades ? wins / trades : 0, net: r2(net), bestStreak: best, streak: run };
   }
 
+
+  /* Daily reward (play money). Days are UTC days (day number = floor(seconds / 86400)). Collecting on
+     consecutive days climbs the ladder; after the last step it stays there. Missing a day starts again at
+     step 1 and nothing is taken away. last: { day, streak } of the last collection, or null. */
+  const DAILY = [25, 50, 75, 100, 150, 200, 300];
+  const utcDay = sec => Math.floor(sec / 86400);
+  function daily(last, day) {
+    const done = !!last && last.day === day;
+    const streak = done ? last.streak : last && last.day === day - 1 ? last.streak + 1 : 1;
+    const step = Math.min(streak, DAILY.length);
+    return { can: !done, streak, amount: DAILY[step - 1], step, next: DAILY[Math.min(streak + (done ? 1 : 0), DAILY.length) - 1] };
+  }
+
   return { ROUND, LOCK, FEE, SIGMA_DEFAULT, POOL_ENTRY, POOL_CUT, poolPayout, poolMultiplier, normCdf, roundStart, fairUp, quote,
-    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats };
+    instantShares, limitShares, sellProceeds, settle, nextVariance, sigmaFrom, BOOK_LEVELS, hash01, book, stats, DAILY, utcDay, daily };
 })();
 
 
@@ -738,6 +784,71 @@ const Engine = (() => {
     liveCall('end', r && r.result ? { result: r.result, net: r.net, close: r.close } : {});
   }
 
+  /* ---------- daily reward (play money) ----------
+     Practice: remembered on this phone. Leaderboard: the server keeps it (account.daily) and adds the reward to the
+     leaderboard balance, never to profit. Same ladder both ways (Engine.daily). */
+  let rewardBusy = false, rewardKey = '';
+  function rewardState() {
+    const day = E.utcDay(Math.floor(nowSec()));
+    if (S.acct) return S.account ? { day, d: E.daily(S.account.daily || null, day) } : null;
+    return { day, d: E.daily(store.get('daily', null), day) };
+  }
+  function renderReward() {
+    const r = rewardState(), introOpen = !$('introCard').hidden;
+    const key = r ? [r.day, r.d.can, r.d.streak, !!S.acct, introOpen].join('|') : 'none';
+    if (key === rewardKey) return;
+    rewardKey = key;
+    const card = $('rewardCard'), line = $('dailyLine');
+    card.hidden = !r || !r.d.can || introOpen;
+    line.hidden = !r || r.d.can;
+    if (!r) return;
+    const d = r.d, nextAmt = E.DAILY[Math.min(d.step, E.DAILY.length - 1)];
+    if (!d.can) {
+      line.textContent = '';
+      line.append('Daily reward collected', d.streak > 1 ? ` · ${d.streak} days in a row` : '', ' · ', el('b', null, usd0(nextAmt)), ' tomorrow');
+      return;
+    }
+    $('rewardDay').textContent = d.streak > 1 ? `${d.streak} days in a row` : 'Day 1';
+    const steps = $('rewardSteps'); steps.textContent = '';
+    E.DAILY.forEach((v, i) => steps.append(el('span', 'rstep' + (i < d.step - 1 ? ' done' : i === d.step - 1 ? ' today' : ''), usd0(v))));
+    $('rewardBtn').textContent = `Collect ${usd0(d.amount)}`;
+    $('rewardNote').textContent = (S.acct ? 'Goes to your leaderboard balance and never counts as profit. ' : 'Free play money. ')
+      + `Come back tomorrow for ${usd0(nextAmt)}. Missing a day starts again at ${usd0(E.DAILY[0])}.`;
+  }
+  function rewardDone(amount, streak) {
+    const next = E.DAILY[Math.min(streak, E.DAILY.length - 1)];
+    say(`${usd0(amount)} play money added${streak > 1 ? ` (${streak} days in a row)` : ''}. Come back tomorrow for ${usd0(next)}.`, 'up');
+    buzz(true);
+  }
+  async function claimReward() {
+    const r = rewardState();
+    if (!r || !r.d.can || rewardBusy) return;
+    if (S.acct) {
+      rewardBusy = true; $('rewardBtn').disabled = true;
+      try { const st = await api('daily', {}); applyState(st); rewardDone(st.reward.amount, st.reward.streak); }
+      catch (e) { say(e.message); if (e.status === 409) sync(); }
+      finally { rewardBusy = false; $('rewardBtn').disabled = false; rewardKey = ''; renderReward(); }
+      return;
+    }
+    S.balance += r.d.amount; store.set('daily', { day: r.day, streak: r.d.streak });
+    persist(); rewardDone(r.d.amount, r.d.streak);
+    $('balance').textContent = usd(S.balance); renderReward();
+  }
+
+  /* ---------- sharing a win ---------- */
+  let lastWin = null;
+  function shareWin() {
+    const w = lastWin; if (!w) return;
+    const url = 'https://btc5training.vercel.app';
+    const text = `I called Bitcoin ${NAME[w.result]} on BTC5 and won ${usd(w.net)} in a 5-minute round (play money). Can you beat that?`;
+    try {
+      const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;   // iPhone/Android app
+      if (P) { Promise.resolve(P.share({ title: 'BTC5', text, url, dialogTitle: 'Share your win' })).catch(() => {}); return; }
+      if (navigator.share) { navigator.share({ title: 'BTC5', text, url }).catch(() => {}); return; }
+      navigator.clipboard.writeText(text + ' ' + url).then(() => say('Copied. Paste it to a friend.'), () => say(url));
+    } catch (e) { say(url); }
+  }
+
   /* ---------- messages ---------- */
   let sayTimer = null, bannerTimer = null;
   /* Big result card when a round you were in closes; tap to close, or it goes after 6 seconds. */
@@ -749,8 +860,10 @@ const Engine = (() => {
     r.textContent = net > 0.005 ? `You won ${usd(net)}` : net < -0.005 ? `You lost ${usd(-net)}` : 'You broke even';
     r.dataset.side = net >= 0 ? 'up' : 'down';
     $('bannerSub').textContent = `Closed at ${usd(close)} · price to beat ${usd(open)}`;
+    const won = net > 0.005;
+    lastWin = won ? { result, net } : null; $('bannerBtns').hidden = !won;
     b.hidden = false;
-    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, 6000);
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { b.hidden = true; }, won ? 10000 : 6000);
     buzz(net >= 0);
   }
   /* Vibration: the iPhone app uses Capacitor's Haptics plugin; Android browsers use navigator.vibrate;
@@ -964,7 +1077,7 @@ const Engine = (() => {
     }
 
     $('resetBtn').hidden = !!S.acct;
-    renderBoard();
+    renderBoard(); renderReward();
 
     const am = $('amounts'); am.textContent = '';
     S.presets.forEach(v => {
@@ -1124,7 +1237,7 @@ const Engine = (() => {
      practice balance stays on the phone untouched and comes back after signing out. */
   const API = CFG.api || (location.hostname === 'btc5training.vercel.app' ? '/api/btc5' : 'https://btc5training.vercel.app/api/btc5');
   const fmtCode = c => (c || '').match(/.{1,4}/g).join('-');
-  let apiChain = Promise.resolve(), lastSync = 0, pendingTries = 0, signOutArmed = null;
+  let apiChain = Promise.resolve(), lastSync = 0, pendingTries = 0, signOutArmed = null, deleteArmed = null;
   /* Requests that change the account run one at a time, in order (solo requests skip the queue). */
   function api(action, body, solo) {
     const run = async () => {
@@ -1227,6 +1340,7 @@ const Engine = (() => {
       S.acct = { code: r.code || String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''), name: r.state.account.name };
       S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
       S.codeForm = false; S.showCode = kind === 'join';
+      $('introCard').hidden = true; store.set('introSeen', true);
       setProduct('market');
       applyState(r.state);
       say(kind === 'join' ? `Welcome, ${S.acct.name}! You have ${usd0(START_BALANCE)} on the leaderboard. Save your code below.` : `Signed in as ${S.acct.name}.`);
@@ -1308,7 +1422,18 @@ const Engine = (() => {
       }
       clearTimeout(signOutArmed); signOutArmed = null; leave('Signed out. You are back to practice money.');
     });
-    row.append(out); box.append(row, msg);
+    const del = button('btn-line danger', 'Delete account', async () => {
+      if (!deleteArmed) {
+        del.textContent = 'Tap again to delete';
+        say('Deleting removes your name, code, history and leaderboard places for good. Your practice balance on this phone stays.');
+        deleteArmed = setTimeout(() => { deleteArmed = null; del.textContent = 'Delete account'; }, 4000);
+        return;
+      }
+      clearTimeout(deleteArmed); deleteArmed = null; del.disabled = true;
+      try { await api('remove', {}); leave('Your leaderboard account was deleted. You are back to practice money.'); }
+      catch (e) { del.disabled = false; del.textContent = 'Delete account'; say(e.message); }
+    });
+    row.append(out, del); box.append(row, msg);
   }
 
   /* ---------- simulated feed (used when no live feed is reachable) ---------- */
@@ -1425,6 +1550,11 @@ const Engine = (() => {
     $('editForm').addEventListener('submit', savePresets);
     $('resetBtn').addEventListener('click', resetBalance);
     $('roundBanner').addEventListener('click', () => { clearTimeout(bannerTimer); $('roundBanner').hidden = true; });
+    $('bannerShare').addEventListener('click', ev => { ev.stopPropagation(); clearTimeout(bannerTimer); $('roundBanner').hidden = true; shareWin(); });
+    $('rewardBtn').addEventListener('click', claimReward);
+    if (!store.get('introSeen', false) && !S.acct && !S.history.length) $('introCard').hidden = false;
+    $('introBtn').addEventListener('click', () => { $('introCard').hidden = true; store.set('introSeen', true); renderReward(); });
+    setInterval(renderReward, 30000);   // a new UTC day brings a new reward without reopening the app
     $('prodMarket').addEventListener('click', () => setProduct('market'));
     $('prodPool').addEventListener('click', () => setProduct('pool'));
     for (const s of SIDES) $('bookTab-' + s).addEventListener('click', () => { S.bookSide = s; render(); });
