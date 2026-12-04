@@ -129,7 +129,14 @@ Practice only. Nothing takes deposits.
   Checked live the same day: a throwaway account joined, bought, placed and cancelled a limit, sold, appeared on both
   boards, then deleted itself with `remove` (the boards were empty again). The app has no "Delete my account" button
   yet; `remove` exists on the server only.
-- 4 Dec 2026: the owner has bought a Google Play developer account (Android app next).
+- 4 Dec 2026: the owner has bought a Google Play developer account (Android app next). It is on the owner's
+  second Google account (the one Chrome is NOT signed into by default; pick it in the Play Console account
+  switcher), a personal account. Keystore `btc5_upload` uploaded to Codemagic (personal account, code signing
+  identities). First `android-release` build (#1, commit cbb5075) succeeded in 2m38s: app-release.aab + .apk.
+  Play Console verifications: identity submitted (Google reviews, days), trader status declared; still to do:
+  the Android-device check (owner will borrow a friend's phone, Play Console app) and phone number (after ID
+  approval). Apps cannot be created until these pass. Then: create the app "BTC5 Practice", upload the AAB to
+  internal testing by hand (first upload must be manual), optionally a service account for automatic publishing.
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
   native projects committed and the backend.
 
