@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>BTC5 stats</title>
+<!-- The owner's stats page: anonymous counts from /api/btc5?a=stats (players, new and returning, trades, rewards,
+     shares, leaderboard joins). Not linked from the app. Hand-written, not built by src/build.py. -->
+<style>
+:root {
+  --bg: #050505; --surface: #191919; --line: #2a2a2a; --text: #efefef; --muted: #9c9c9c;
+  --back: #338ced; --new: #e76624;   /* validated categorical slots 1-2 (dark mode) */
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 2px; }
+.sub { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+.num { font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 24px; }
+.tile { background: var(--surface); border-radius: 8px; padding: 14px; }
+.tile .k { color: var(--muted); font-size: 12px; }
+.tile .v { font-size: 28px; font-weight: 600; margin-top: 2px; }
+.tile .h { color: var(--muted); font-size: 12px; margin-top: 2px; }
+section { background: var(--surface); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+h2 { font-size: 15px; margin: 0 0 4px; }
+.legend { display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.chart { position: relative; }
+svg { display: block; width: 100%; height: 220px; overflow: visible; }
+td { white-space: nowrap; }
+.axis { fill: var(--muted); font-size: 11px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.hit { fill: transparent; cursor: default; }
+.col.on .bar { opacity: 1; } .chart.hover .col:not(.on) .bar { opacity: .45; }
+.tip { position: absolute; pointer-events: none; background: #000; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%); }
+.tip b { display: block; margin-bottom: 2px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; }
+.scroll { overflow-x: auto; }
+.empty { color: var(--muted); padding: 24px 0; text-align: center; }
+.err { color: #eb6263; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BTC5 stats</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div class="tiles" id="tiles"></div>
+  <section>
+    <h2>Players per day</h2>
+    <div class="legend"><span><i style="background:var(--back)"></i>Returning</span><span><i style="background:var(--new)"></i>New</span></div>
+    <div class="chart" id="chart"></div>
+  </section>
+  <section>
+    <h2>Day by day</h2>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+  <p class="sub">Anonymous counts only: each phone or browser sends a random number it made itself, never a name or email.
+    Days are UTC. Players are counted once a day per phone; "New" means their first day with BTC5.
+    Counting started on 4 Dec 2026; earlier days are not shown.</p>
+</main>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const API = location.hostname === 'btc5training.vercel.app' ? '/api/btc5' : 'https://btc5training.vercel.app/api/btc5';
+  const fmt = n => Number(n).toLocaleString('en-US');
+  const short = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+  function tiles(s) {
+    const today = s.days[0] || {};
+    const items = [
+      ['Players today', today.players, `${fmt(today.new || 0)} new · ${fmt(today.back || 0)} returning`],
+      ['Players, last 7 days', s.players7, 'different phones'],
+      ['Players, last 30 days', s.players30, 'different phones'],
+      ['Leaderboard accounts', s.accounts, 'all time']
+    ];
+    $('tiles').textContent = '';
+    for (const [k, v, h] of items) {
+      const t = document.createElement('div'); t.className = 'tile';
+      t.innerHTML = '<div class="k"></div><div class="v num"></div><div class="h"></div>';
+      t.children[0].textContent = k; t.children[1].textContent = fmt(v || 0); t.children[2].textContent = h;
+      $('tiles').append(t);
+    }
+  }
+
+  /* Stacked bars: returning at the bottom, new on top; oldest day on the left. */
+  function chart(days) {
+    const box = $('chart'); box.textContent = '';
+    const rows = days.slice().reverse();
+    if (!rows.some(r => r.players)) { box.innerHTML = '<div class="empty">No players counted yet. Numbers appear after the first visits.</div>'; return; }
+    const W = Math.max(280, box.clientWidth), H = 220, L = 34, B = 22, T = 8, n = rows.length, slot = (W - L) / n, bw = Math.max(4, slot - 2);
+    // returning + new can differ slightly from players (estimates), so scale to the largest of them
+    const max = Math.max(1, ...rows.map(r => Math.max(r.players, r.back + r.new)));
+    const step = Math.max(1, Math.ceil(max / 4 / Math.pow(10, Math.floor(Math.log10(max / 4 || 1)))) * Math.pow(10, Math.floor(Math.log10(max / 4 || 1))));
+    const top = Math.ceil(max / step) * step, y = v => T + (H - T - B) * (1 - v / top);
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Players per day, returning and new, last 30 days' });
+    for (let v = 0; v <= top; v += step) {
+      svg.append(svgEl('line', { class: 'grid', x1: L, x2: W, y1: y(v), y2: y(v) }));
+      const tx = svgEl('text', { class: 'axis', x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }); tx.textContent = fmt(v); svg.append(tx);
+    }
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
+    // a bar segment with a rounded top only when it is the topmost piece; a 2px gap separates the two segments
+    const seg = (g, x, y0, y1, color, roundTop) => {
+      const h = y0 - y1; if (h <= 0) return;
+      const r = roundTop ? Math.min(4, bw / 2, h) : 0;
+      g.append(svgEl('path', { class: 'bar', fill: color,
+        d: `M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z` }));
+    };
+    rows.forEach((r, i) => {
+      const x = L + i * slot + (slot - bw) / 2, g = svgEl('g', { class: 'col' });
+      const yb = y(r.back), yt = y(r.back + r.new);
+      seg(g, x, y(0), yb, 'var(--back)', !r.new);
+      if (r.new) seg(g, x, r.back ? yb - 2 : y(0), Math.min(yt, (r.back ? yb - 2 : y(0)) - 1), 'var(--new)', true);
+      const hit = svgEl('rect', { class: 'hit', x: L + i * slot, y: T, width: slot, height: H - T - B });
+      g.append(hit);
+      const show = () => {
+        box.classList.add('hover'); svg.querySelectorAll('.col.on').forEach(c => c.classList.remove('on')); g.classList.add('on');
+        tip.innerHTML = '';
+        const b = document.createElement('b'); b.textContent = `${short(r.day)} · ${fmt(r.players)} players`; tip.append(b);
+        for (const [label, v, c] of [['Returning', r.back, 'var(--back)'], ['New', r.new, 'var(--new)']]) {
+          const line = document.createElement('div'); const sw = document.createElement('i'); sw.style.background = c;
+          line.append(sw, `${label} ${fmt(v)}`); tip.append(line);
+        }
+        const extra = document.createElement('div'); extra.textContent = `${fmt(r.trades)} trades · ${fmt(r.rewards)} rewards`; tip.append(extra);
+        const rect = svg.getBoundingClientRect(), bx = rect.left + (x + bw / 2) / W * rect.width - box.getBoundingClientRect().left;
+        tip.style.left = Math.min(Math.max(bx, 80), box.clientWidth - 80) + 'px';
+        tip.style.top = (yt / H * rect.height - 6) + 'px';
+        tip.hidden = false;
+      };
+      hit.addEventListener('mouseenter', show); hit.addEventListener('click', show);
+      svg.append(g);
+      const every = n <= 10 ? 1 : W < 500 ? Math.ceil(n / 4) : 5;
+      if ((n - 1 - i) % every === 0) {
+        const tx = svgEl('text', { class: 'axis', x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }); tx.textContent = short(r.day); svg.append(tx);
+      }
+    });
+    svg.addEventListener('mouseleave', () => { tip.hidden = true; box.classList.remove('hover'); svg.querySelectorAll('.col.on').forEach(c => c.classList.remove('on')); });
+    box.append(svg, tip);
+  }
+
+  function table(days) {
+    const cols = [['day', 'Day'], ['players', 'Players'], ['new', 'New'], ['back', 'Returning'], ['opens', 'Visits'], ['trades', 'Trades'],
+      ['rewards', 'Rewards'], ['shares', 'Shares'], ['joins', 'Joined board'], ['web', 'Web'], ['ios', 'iPhone'], ['android', 'Android']];
+    const t = $('table'); t.textContent = '';
+    const head = t.createTHead().insertRow();
+    for (const [, label] of cols) { const th = document.createElement('th'); th.textContent = label; head.append(th); }
+    const body = t.createTBody();
+    for (const r of days) {
+      const tr = body.insertRow();
+      for (const [k] of cols) { const td = tr.insertCell(); td.className = k === 'day' ? '' : 'num'; td.textContent = k === 'day' ? short(r.day) : fmt(r[k]); }
+    }
+  }
+
+  async function load() {
+    try {
+      const r = await fetch(API + '?a=stats', { cache: 'no-store' });
+      const s = await r.json();
+      if (!r.ok || !s.days) throw new Error(s.error || 'The stats are not available yet.');
+      $('sub').textContent = 'Last 30 days · updated ' + new Date(s.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      // leave out the days before counting started (empty at the end of the list)
+      let days = s.days.slice(); while (days.length > 1 && !days[days.length - 1].players && !days[days.length - 1].opens) days.pop();
+      last = days; tiles(s); chart(days); table(days);
+    } catch (e) { $('sub').innerHTML = ''; const sp = document.createElement('span'); sp.className = 'err'; sp.textContent = e.message || 'Could not load the stats.'; $('sub').append(sp); }
+  }
+  let last = null, rt = null;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => last && chart(last), 150); });
+  load(); setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>

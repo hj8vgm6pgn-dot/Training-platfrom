@@ -222,7 +222,7 @@
     if (!guard()) return;
     const ask = quotes()[side].ask;
     const shares = E.instantShares(S.amount, ask);
-    S.balance -= S.amount; addPosition(side, shares, S.amount);
+    S.balance -= S.amount; addPosition(side, shares, S.amount); count('trade');
     logTrade({ t: Date.now(), side, kind: 'buy', price: ask, amount: S.amount, mine: true });
     say(`Bought ${NAME[side]}: ${usd0(S.amount)} at ${cents(ask)}. Wins ${usd(shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
     persist(); structure(); render();
@@ -235,7 +235,7 @@
     const ask = quotes()[side].ask;
     if (c / 100 >= ask - 1e-9) { say(`${c}¢ would fill right away. Switch to Instant, or set a price below ${cents(ask)}.`); return; }
     S.balance -= S.amount;
-    S.orders.push({ id: S.orderSeq++, side, price: c / 100, amount: S.amount });
+    S.orders.push({ id: S.orderSeq++, side, price: c / 100, amount: S.amount }); count('trade');
     say(`Limit placed: ${NAME[side]} ${usd0(S.amount)} at ${c}¢. It fills if the price drops to ${c}¢.`);
     persist(); structure(); render();
   }
@@ -346,13 +346,13 @@
     if (!r || !r.d.can || rewardBusy) return;
     if (S.acct) {
       rewardBusy = true; $('rewardBtn').disabled = true;
-      try { const st = await api('daily', {}); applyState(st); rewardDone(st.reward.amount, st.reward.streak); }
+      try { const st = await api('daily', {}); applyState(st); rewardDone(st.reward.amount, st.reward.streak); count('daily'); }
       catch (e) { say(e.message); if (e.status === 409) sync(); }
       finally { rewardBusy = false; $('rewardBtn').disabled = false; rewardKey = ''; renderReward(); }
       return;
     }
     S.balance += r.d.amount; store.set('daily', { day: r.day, streak: r.d.streak });
-    persist(); rewardDone(r.d.amount, r.d.streak);
+    persist(); rewardDone(r.d.amount, r.d.streak); count('daily');
     $('balance').textContent = usd(S.balance); renderReward();
   }
 
@@ -360,6 +360,7 @@
   let lastWin = null;
   function shareWin() {
     const w = lastWin; if (!w) return;
+    count('share');
     const url = 'https://btc5training.vercel.app';
     const text = `I called Bitcoin ${NAME[w.result]} on BTC5 and won ${usd(w.net)} in a 5-minute round (play money). Can you beat that?`;
     try {
@@ -776,6 +777,41 @@
     apiChain = p.catch(() => {});
     return p;
   }
+  /* ---------- anonymous usage counts (metrics) ----------
+     How many people play, come back, trade, collect the reward and share. Sent as plain counts with a random id
+     this phone made for itself (no name, account, email or location), so the owner can see if BTC5 is growing.
+     Batched: sent a few seconds after opening, every 5 minutes, and when the app goes to the background. Only from
+     the real site and the phone apps (CFG.api lets a test point it at a test server); never from a saved copy. */
+  const PLATFORM = (() => { try { const C = window.Capacitor; const p = C && C.getPlatform && C.getPlatform(); return p === 'ios' || p === 'android' ? p : 'web'; } catch (e) { return 'web'; } })();
+  const METRICS = PLATFORM !== 'web' || location.hostname === 'btc5training.vercel.app' || !!CFG.api;
+  let mq = store.get('mq', {}), mqTimer = null, hiddenAt = 0;
+  function metricId() {
+    let id = store.get('mid', null);
+    if (!id) {
+      const b = new Uint8Array(16);
+      try { crypto.getRandomValues(b); } catch (e) { for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256); }
+      id = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+      // someone who already played before this was added counts as returning, not new
+      const old = store.get('introSeen', false) || store.get('history', []).length || store.get('acct', null);
+      store.set('mid', id); store.set('mfirst', E.utcDay(Math.floor(Date.now() / 1000)) - (old ? 1 : 0));
+    }
+    return id;
+  }
+  function count(ev) {
+    metricId();   // made at the first count (the app opening), before this visit changes what is stored
+    mq[ev] = (mq[ev] || 0) + 1; store.set('mq', mq);
+    if (!mqTimer) mqTimer = setTimeout(flushMetrics, 5000);
+  }
+  function flushMetrics() {
+    clearTimeout(mqTimer); mqTimer = null;
+    if (!METRICS) { mq = {}; return; }
+    if (!Object.keys(mq).length) return;
+    const body = JSON.stringify({ id: metricId(), app: PLATFORM, first: store.get('mfirst', null), n: mq });
+    mq = {}; store.set('mq', mq);
+    // text/plain keeps it a simple request (no extra CORS round trip); keepalive lets it finish as the app closes
+    try { fetch(API + '?a=ping', { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' } }).catch(() => {}); } catch (e) { /* offline */ }
+  }
+
   /* Take the server's figures: balance, this round's positions and orders, history, fills and results. */
   function applyState(st) {
     if (!S.acct || !st || !st.account) return;
@@ -818,7 +854,7 @@
     if (!liveOnly() || !guard()) return;
     const amount = S.amount;
     try {
-      const st = await api('buy', { side, amount, expect: quotes()[side].ask }), f = st.fill;
+      const st = await api('buy', { side, amount, expect: quotes()[side].ask }), f = st.fill; count('trade');
       logTrade({ t: Date.now(), side, kind: 'buy', price: f.price, amount, mine: true });
       applyState(st);
       say(`Bought ${NAME[side]}: ${usd0(amount)} at ${cents(f.price)}. Wins ${usd(f.shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
@@ -828,7 +864,7 @@
     if (!liveOnly()) return;
     const amount = S.amount;
     try {
-      applyState(await api('limit', { side, amount, cents: c }));
+      applyState(await api('limit', { side, amount, cents: c })); count('trade');
       say(`Limit placed: ${NAME[side]} ${usd0(amount)} at ${c}¢. It fills if the price drops to ${c}¢.`);
     } catch (e) { say(e.message); }
   }
@@ -861,6 +897,7 @@
       S.acct = { code: r.code || String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''), name: r.state.account.name };
       S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
       S.codeForm = false; S.showCode = kind === 'join';
+      if (kind === 'join') count('join');
       $('introCard').hidden = true; store.set('introSeen', true);
       setProduct('market');
       applyState(r.state);
@@ -1100,7 +1137,12 @@
     loadBoard(); sync();
     setInterval(() => { if (S.acct && !document.hidden) sync(); }, 30000);
     setInterval(() => { if (!document.hidden) loadBoard(); }, 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); loadBoard(); } });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { hiddenAt = Date.now(); flushMetrics(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 30 * 60000) count('open');   // back after a while counts as a new visit
+      sync(); loadBoard();
+    });
+    count('open'); setInterval(flushMetrics, 5 * 60000);
   }
   init();
 })();

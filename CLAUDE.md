@@ -33,9 +33,11 @@ Practice only. Nothing takes deposits.
   files, points Main.storyboard at BTC5ViewController, sets NSSupportsLiveActivities, adds and embeds the target.
   No Swift compiler is available locally: the Codemagic iOS build is the first compile check.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
+- `stats.html`: the owner's stats page (btc5training.vercel.app/stats.html, not linked from the app, `noindex`).
+  Hand-written, not built by `src/build.py`; reads `/api/btc5?a=stats`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
-  me, buy, limit, cancel, sell, topup, daily, remove). Logic in `api/_lib/core.js` (pure; database and prices passed in);
+  me, buy, limit, cancel, sell, topup, daily, remove, ping, stats). Logic in `api/_lib/core.js` (pure; database and prices passed in);
   `api/_lib/services.js` talks to Upstash Redis (env `KV_REST_API_URL`/`KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*`
   names) and Binance candles (`data-api.binance.vision`, then `api.binance.com`). `api/_lib/engine.js` is a copy of
   `src/engine.js` written by `src/build.py`: do not edit it. `vercel.json` runs functions in Frankfurt (`fra1`).
@@ -188,7 +190,16 @@ Practice only. Nothing takes deposits.
   added to app/package.json), Web Share in browsers, otherwise copies the text and link.
 - **Delete account** button for leaderboard accounts (two taps, calls `remove`). Apple requires in-app deletion for apps
   that create accounts.
-- Still to do, in the agreed order: metrics, then invite bonus.
+- **Metrics** (anonymous usage counts). The app makes a random id on first open (`btc5.mid`, plus `btc5.mfirst` = UTC day
+  of first open; players from before metrics count as returning) and counts open, trade, daily, share and join in
+  `btc5.mq`. It sends them with POST `ping` (text/plain, keepalive) 5 s after the first count, every 5 min and when the
+  app goes to the background. Only from btc5training.vercel.app, the phone apps, or when `BTC5_CONFIG.api` is set (tests);
+  never from file:// copies, so local smoke tests do not pollute the numbers. The server keeps per-UTC-day totals only:
+  HyperLogLogs `m:<day>:dev|new|back|web|ios|android` and hash `m:<day>:ev`, 400-day expiry, max 120 pings per IP per
+  hour, event counts capped at 200 per ping. GET `stats` returns 30 days plus 7/30-day unique players (PFCOUNT union)
+  and the leaderboard account count; it is public (aggregate counts only). A "Privacy" entry in How it works explains it.
+  For the App Store privacy form: "Usage data / product interaction, not linked to the user, not used for tracking".
+- Still to do: invite bonus.
 
 ## Direction for real money (nothing built)
 

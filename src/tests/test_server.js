@@ -212,6 +212,36 @@ const at = sec => { nowMs = sec * 1000; };
     console.log('daily reward tests passed');
   }
 
+  /* anonymous usage counts: per-day unique phones (new / returning, by app), event totals, nothing personal */
+  {
+    const saved = nowMs, day = Math.floor(nowMs / 86400000);
+    const ping = (b, ip) => core.handle({ method: 'POST', action: 'ping', body: b, token: '', ip: ip || '9.9.9.9' });
+    const A = 'a'.repeat(32), B = 'b'.repeat(32), C = 'c'.repeat(16);
+    assert.equal((await call('ping', null, '', 'GET')).status, 405);
+    assert.deepStrictEqual((await ping({ id: A, app: 'ios', first: day, n: { open: 1, trade: 3 } })).body, { ok: true });
+    await ping({ id: A, app: 'ios', first: day, n: { trade: 2, daily: 1 } });                  // same phone again: still one player
+    await ping({ id: B, app: 'web', first: day - 5, n: { open: 1, share: 1, bogus: 50 } });    // returning, unknown event ignored
+    await ping({ id: C, app: 'toaster', first: day - 1, n: { open: 9999 } });                // unknown app -> web, count capped
+    await ping({ id: 'not an id', n: { open: 1 } }); await ping({});                          // dropped quietly
+    for (let i = 0; i < 125; i++) await ping({ id: 'd'.repeat(30) + String(i % 100).padStart(2, '0'), n: { open: 1 } }, '7.7.7.7');
+    r = await call('stats');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const s = r.body, t = s.days[0];
+    assert.equal(s.days.length, 30); assert.equal(t.day, new Date(day * 86400000).toISOString().slice(0, 10));
+    assert.equal(t.players, 3 + 100, 'one network is limited to 120 pings an hour, and the same id counts once');
+    assert.equal(t.new, 1 + 100); assert.equal(t.back, 2); assert.equal(t.ios, 1); assert.equal(t.web, 102); assert.equal(t.android, 0);
+    assert.equal(t.trades, 5); assert.equal(t.rewards, 1); assert.equal(t.shares, 1); assert.equal(t.opens, 1 + 1 + 200 + 120);
+    assert.equal(s.players7, 103); assert.equal(s.players30, 103); assert(s.accounts >= 3);
+    assert(!JSON.stringify(s).includes(A), 'ids never come back out');
+    at(saved / 1000 + 86400);   // the next day: A comes back
+    await ping({ id: A, app: 'ios', first: day, n: { open: 1 } });
+    r = await call('stats');
+    assert.equal(r.body.days[0].players, 1); assert.equal(r.body.days[0].back, 1); assert.equal(r.body.days[1].players, 103);
+    assert.equal(r.body.players7, 103, 'a phone seen on two days counts once over the week');
+    nowMs = saved;
+    console.log('metrics tests passed');
+  }
+
   /* too many new accounts from one network */
   let last;
   for (let i = 0; i < 12; i++) last = await call('join', { name: 'p' + i });

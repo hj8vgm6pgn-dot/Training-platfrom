@@ -116,6 +116,17 @@ async def main():
             await wait_text('#inPlay', 'Practice money'); await wait_text('#tradeMsg', 'deleted')
             await page.wait_for_function("!document.querySelector('#lb').textContent.includes('Tester')", timeout=8000)
             print('account deleted')
+
+            # anonymous usage counts: putting the app in the background sends them; the stats show this phone
+            await page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+            st = None
+            for _ in range(40):
+                st = await page.evaluate(f"fetch('http://127.0.0.1:{port}/api/btc5?a=stats').then(r => r.json())")
+                if st['days'][0]['trades']: break
+                await asyncio.sleep(0.25)
+            d = st['days'][0]; print('stats today:', {k: d[k] for k in ('players', 'new', 'back', 'web', 'opens', 'trades', 'rewards', 'joins')})
+            assert d['players'] == 1 and d['new'] == 1 and d['web'] == 1 and d['opens'] >= 1 and d['trades'] >= 2 and d['rewards'] == 1 and d['joins'] == 1, d
+            assert await page.evaluate("JSON.parse(localStorage.getItem('btc5.mq'))") == {}, 'sent counts are cleared'
             print('errors', errs)
             assert not errs, errs
             await b.close()

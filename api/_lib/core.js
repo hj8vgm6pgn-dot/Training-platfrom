@@ -18,6 +18,14 @@ const WEEK = 7 * 86400, MONDAY0 = 4 * 86400;   // 1 Jan 1970 was a Thursday; wee
 const weekStart = s => Math.floor((s - MONDAY0) / WEEK) * WEEK + MONDAY0;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const NAME = { up: 'UP', down: 'DOWN' };
+/* Anonymous usage counts (metrics). Each phone or browser sends a random id it made itself (no name, email or
+   account), its app type, the UTC day it first opened BTC5 and a few event counts. The server keeps only per-day
+   totals: unique ids go into Redis HyperLogLogs, which can count them but cannot list them back. Kept 400 days. */
+const EVENTS = ['open', 'trade', 'daily', 'share', 'join'];
+const APPS = ['web', 'ios', 'android'];
+const METRIC_TTL = String(400 * 86400);
+const STATS_DAYS = 30;
+const dayName = d => new Date(d * 86400000).toISOString().slice(0, 10);
 
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const fail = (status, error) => Object.assign(new Error(error), { status, public: true });
@@ -298,6 +306,48 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
       });
     },
 
+    /* Anonymous usage counts from the app (see EVENTS above). Always answers ok so a phone never retries or shows
+       an error; bad or excessive pings are just dropped. */
+    async ping({ body, ip }) {
+      const b = body || {}, id = String(b.id || '');
+      if (!/^[a-f0-9]{16,32}$/.test(id)) return { ok: true };
+      const [n] = await db([['INCR', 'pingip:' + (ip || '?')], ['EXPIRE', 'pingip:' + (ip || '?'), '3600']]);
+      if (n > 120) return { ok: true };
+      const day = E.utcDay(Math.floor(nowSec())), k = 'm:' + day;
+      const app = APPS.includes(b.app) ? b.app : 'web';
+      const first = Number.isInteger(b.first) ? b.first : day;
+      const cmds = [['PFADD', k + ':dev', id], ['PFADD', k + ':' + app, id], ['PFADD', k + (first < day ? ':back' : ':new'), id]];
+      for (const ev of EVENTS) {
+        const c = Math.floor(Number(b.n && b.n[ev]) || 0);
+        if (c > 0) cmds.push(['HINCRBY', k + ':ev', ev, String(Math.min(c, 200))]);
+      }
+      for (const suf of [':dev', ':' + app, first < day ? ':back' : ':new', ':ev']) cmds.push(['EXPIRE', k + suf, METRIC_TTL]);
+      await db(cmds);
+      return { ok: true };
+    },
+
+    /* Totals for the stats page: the last 30 UTC days (newest first), players over 7 and 30 days, and the number
+       of leaderboard accounts. Only counts, never ids or names. */
+    async stats() {
+      const today = E.utcDay(Math.floor(nowSec())), days = [];
+      for (let i = 0; i < STATS_DAYS; i++) days.push(today - i);
+      const per = ['dev', 'new', 'back', ...APPS];
+      const cmds = [];
+      for (const d of days) { for (const x of per) cmds.push(['PFCOUNT', 'm:' + d + ':' + x]); cmds.push(['HGETALL', 'm:' + d + ':ev']); }
+      cmds.push(['PFCOUNT', ...days.slice(0, 7).map(d => 'm:' + d + ':dev')], ['PFCOUNT', ...days.map(d => 'm:' + d + ':dev')], ['ZCARD', 'lb:all']);
+      const r = await db(cmds);
+      const hash = h => { const o = {}; if (Array.isArray(h)) for (let i = 0; i < h.length; i += 2) o[h[i]] = h[i + 1]; else Object.assign(o, h || {}); return o; };
+      const out = days.map((d, i) => {
+        const row = { day: dayName(d) }, base = i * (per.length + 1);
+        per.forEach((x, j) => { row[x === 'dev' ? 'players' : x] = Number(r[base + j]) || 0; });
+        const ev = hash(r[base + per.length]);
+        for (const e of EVENTS) row[e === 'open' ? 'opens' : e === 'trade' ? 'trades' : e === 'daily' ? 'rewards' : e === 'share' ? 'shares' : 'joins'] = Number(ev[e]) || 0;
+        return row;
+      });
+      const tail = r.length - 3;
+      return { days: out, players7: Number(r[tail]) || 0, players30: Number(r[tail + 1]) || 0, accounts: Number(r[tail + 2]) || 0, now: now() };
+    },
+
     /* Leaderboard: this week and all time, ranked by profit from settled trades. Top-ups never count. */
     async lb({ token }) {
       const wk = weekStart(Math.floor(nowSec()));
@@ -320,7 +370,7 @@ function makeCore({ db, market, now = () => Date.now(), randomBytes = n => crypt
     }
   };
 
-  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'daily', 'remove']);
+  const POST = new Set(['join', 'login', 'buy', 'limit', 'cancel', 'sell', 'topup', 'daily', 'remove', 'ping']);
   /* One entry point: { method, action, body, token, ip } -> { status, body } */
   async function handle({ method, action, body, token, ip }) {
     const fn = Object.prototype.hasOwnProperty.call(actions, action) ? actions[action] : null;
