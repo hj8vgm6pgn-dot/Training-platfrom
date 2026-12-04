@@ -28,7 +28,7 @@ Practice only. Nothing takes deposits.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
-  me, buy, limit, cancel, sell, topup). Logic in `api/_lib/core.js` (pure; database and prices passed in);
+  me, buy, limit, cancel, sell, topup, remove). Logic in `api/_lib/core.js` (pure; database and prices passed in);
   `api/_lib/services.js` talks to Upstash Redis (env `KV_REST_API_URL`/`KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*`
   names) and Binance candles (`data-api.binance.vision`, then `api.binance.com`). `api/_lib/engine.js` is a copy of
   `src/engine.js` written by `src/build.py`: do not edit it. `vercel.json` runs functions in Frankfurt (`fra1`).
@@ -120,6 +120,9 @@ Practice only. Nothing takes deposits.
   `btc5-leaderboard`, connected to project `btc5training` (Production and Preview) with prefix `KV`, so the env vars
   are `KV_REST_API_URL` / `KV_REST_API_TOKEN`. Free plan limits: 500,000 commands a month, 256 MB. (There is also an
   older Vercel project `training-platfrom` from the same repo; the live site is `btc5training`.)
+  Checked live the same day: a throwaway account joined, bought, placed and cancelled a limit, sold, appeared on both
+  boards, then deleted itself with `remove` (the boards were empty again). The app has no "Delete my account" button
+  yet; `remove` exists on the server only.
 - 4 Dec 2026: the owner has bought a Google Play developer account (Android app next).
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
   native projects committed and the backend.
