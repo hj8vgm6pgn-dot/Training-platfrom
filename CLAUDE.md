@@ -25,6 +25,8 @@ Practice only. Nothing takes deposits.
   simulated price (a live connection mid-test refunds the practice trades and broke the checks). On the owner's Windows PC (Node.js, Python 3.12 and
   Playwright are installed) run them as `PYTHONIOENCODING=utf-8 python src/tests/smoke.py ...` so the "−" sign prints.
 - `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
+- `native/android/`: the Android home-screen widget (RoundWidget.java + res files). `install.py` copies it into
+  the generated `android/` project and registers it in AndroidManifest.xml (Codemagic step "Add the home-screen widget").
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
@@ -146,8 +148,11 @@ Practice only. Nothing takes deposits.
   this repo. Use the repo-local identity Claude <noreply@anthropic.com> or the owner's GitHub no-reply address.
 - 4 Dec 2026: the owner set up a TestFlight external group "Friends" and submitted it for Beta App Review;
   after approval they enable the public link to share with friends.
-- Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
-  native projects committed and the backend.
+- Widgets (started 4 Dec 2026). Android "BTC5 round" widget: live countdown to the round close (Chronometer),
+  BTC price + price to beat + leading side from the current Binance 5m candle as of the last refresh (data-api.binance.vision,
+  fallback api.binance.com). Refreshes when added, every 30 min, and 3 s after each round close via a non-waking alarm.
+  No account data (owner chose the account-free design by default). iPhone widget not built yet: it needs a WidgetKit
+  extension target added in CI and a second bundle ID/profile. iOS Live Activity not started.
 
 ## Direction for real money (nothing built)
 

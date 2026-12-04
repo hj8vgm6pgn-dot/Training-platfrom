@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="btc5_widget_label">BTC5 round</string>
+    <string name="btc5_widget_description">Countdown to the end of the 5-minute round, with the BTC price and the price to beat.</string>
+</resources>

@@ -89,6 +89,8 @@ workflows:
         PLATFORM: android
     scripts:
       - *prepare
+      - name: Add the home-screen widget
+        script: python3 ../native/android/install.py android
       - name: Sign releases and set the version number
         script: |
           # android/ is generated fresh each build, so add the signing and numbering here. Codemagic provides the
