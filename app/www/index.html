@@ -535,6 +535,7 @@ const Engine = (() => {
   }
 
   function persist() {
+    liveTick(true);
     store.set('presets', S.presets); store.set('amount', S.amount); store.set('product', S.product);
     // On the leaderboard the server keeps the money; the practice balance on this phone stays untouched for later.
     if (S.acct) { store.set('acct', { code: S.acct.code, name: S.acct.name, balance: S.balance }); return; }
@@ -563,7 +564,7 @@ const Engine = (() => {
       S.lastSec = sec;
     }
     S.prevPrice = S.price; S.price = price; S.lastTickMs = tsMs;
-    if (!S.silent) { fillLimits(); render(); }
+    if (!S.silent) { fillLimits(); render(); liveTick(); }
   }
 
   function closeRound(close, voided) {
@@ -603,6 +604,7 @@ const Engine = (() => {
     S.balance += payout;
     const hadOrders = S.orders.length > 0;
     S.positions = { up: null, down: null }; S.orders = [];
+    if (had && !voided) liveEnd({ result, net: payout - cost, close }); else liveEnd();
     if (!voided) {
       S.results.unshift({ start: S.round.start, open, close, result });
       if (S.results.length > 12) S.results.length = 12;
@@ -697,6 +699,43 @@ const Engine = (() => {
     S.positions = { up: null, down: null }; S.orders = [];
     if (any && reason) say(reason);
     return any;
+  }
+
+  /* ---------- lock-screen Live Activity (iPhone app only) ---------- */
+  // While you have money in the current round, the iPhone app shows it on the lock screen and in the Dynamic
+  // Island: your side and stake, a live countdown, the price, the price to beat and a small chart. The native
+  // side is in native/ios/. Updated every 3 s while the app is open; the countdown keeps ticking when it is closed.
+  const LIVE = (() => {
+    try {
+      const C = window.Capacitor;
+      return C && C.getPlatform && C.getPlatform() === 'ios' && C.registerPlugin ? C.registerPlugin('BTC5LiveActivity') : null;
+    } catch (e) { return null; }
+  })();
+  let liveRound = null, liveSent = 0;
+  function liveCall(method, arg) {
+    try { Promise.resolve(LIVE[method](arg)).catch(() => {}); } catch (e) { /* older app build without the plugin */ }
+  }
+  function liveTick(force) {
+    if (!LIVE || S.feed !== 'live' || S.price == null || S.round.start == null) return;
+    const up = (S.positions.up ? S.positions.up.cost : 0) + (S.pool ? S.pool.mine.up : 0);
+    const down = (S.positions.down ? S.positions.down.cost : 0) + (S.pool ? S.pool.mine.down : 0);
+    if (up + down <= 0) {
+      if (liveRound === S.round.start) { liveRound = null; liveCall('end', {}); }   // sold out of this round
+      return;
+    }
+    if (!force && liveRound === S.round.start && Date.now() - liveSent < 3000) return;
+    const pts = S.secs.filter(x => x.t >= S.round.start).map(x => x.p);
+    const step = Math.max(1, Math.ceil(pts.length / 39));
+    const history = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+    liveRound = S.round.start; liveSent = Date.now();
+    liveCall('show', { start: S.round.start, end: S.round.start + E.ROUND, beat: S.round.open, price: S.price, history,
+      side: up && down ? 'both' : up ? 'up' : 'down', stake: up + down });
+  }
+  /* r: { result, net, close } once the round has settled; nothing to just take it away (voided round). */
+  function liveEnd(r) {
+    if (!LIVE || liveRound == null) return;
+    liveRound = null;
+    liveCall('end', r && r.result ? { result: r.result, net: r.net, close: r.close } : {});
   }
 
   /* ---------- messages ---------- */
@@ -1122,7 +1161,8 @@ const Engine = (() => {
     persist(); structure(); render();
   }
   function announce(r) {
-    if (r.voided) { if (r.had) say('That round could not be priced, so your money was returned.'); return; }
+    if (r.voided) { liveEnd(); if (r.had) say('That round could not be priced, so your money was returned.'); return; }
+    if (r.had) liveEnd({ result: r.result, net: r.net, close: r.close });
     if (r.had) {
       say(`Round closed ${NAME[r.result]}. ${r.net >= 0 ? 'You won ' + usd(r.net) : 'You lost ' + usd(-r.net)}.`, r.net >= 0 ? 'up' : 'down');
       roundBanner(r.result, r.net, r.open, r.close);

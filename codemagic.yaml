@@ -31,6 +31,7 @@ workflows:
       changeset:
         includes:
           - 'app/**'
+          - 'native/ios/**'
           - 'codemagic.yaml'
     integrations:
       app_store_connect: btc5_asc
@@ -45,6 +46,13 @@ workflows:
         bundle_identifier: app.btc5.practice
     scripts:
       - *prepare
+      - name: Add the widgets and the round Live Activity
+        script: |
+          # native/ios/ holds the widget extension and the app's Live Activity plugin; this wires them into the
+          # freshly generated Xcode project. The extension (app.btc5.practice.BTC5Widgets) needs its own App Store
+          # provisioning profile in Codemagic > Code signing identities; ios_signing below picks it up by prefix.
+          ruby -e "require 'xcodeproj'" 2>/dev/null || gem install xcodeproj
+          ruby ../native/ios/add_widgets.rb ios/App
       - name: Declare no special encryption
         script: |
           # The app only uses the HTTPS/WSS built into iOS, which is exempt. Saying so in Info.plist stops

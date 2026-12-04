@@ -27,6 +27,11 @@ Practice only. Nothing takes deposits.
 - `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
 - `native/android/`: the Android home-screen widget (RoundWidget.java + res files). `install.py` copies it into
   the generated `android/` project and registers it in AndroidManifest.xml (Codemagic step "Add the home-screen widget").
+- `native/ios/`: the iPhone widget extension `BTC5Widgets/` (bundle `app.btc5.practice.BTC5Widgets`: home/lock-screen
+  round widget + round Live Activity, SwiftUI) and `App/` (BTC5LiveActivityPlugin, a Capacitor plugin registered by
+  BTC5ViewController). `add_widgets.rb` (Ruby xcodeproj gem) wires them into the generated Xcode project in CI: copies
+  files, points Main.storyboard at BTC5ViewController, sets NSSupportsLiveActivities, adds and embeds the target.
+  No Swift compiler is available locally: the Codemagic iOS build is the first compile check.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
 - `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
@@ -37,6 +42,8 @@ Practice only. Nothing takes deposits.
 - Server tests: `node src/tests/test_server.js` (fake database and prices). `src/tests/smoke_ranked.py` plays an account
   end to end against `src/tests/dev_server.js` (real server code, in-memory database, fake live prices) in real time,
   about 20 s; it needs Node. The other smoke tests answer the API with `{off: true}`.
+- `src/tests/smoke_live.py <abs index.html>`: fakes the iPhone app (Capacitor + a recording BTC5LiveActivity plugin)
+  on a fake live feed and fake clock; checks the Live Activity start/updates/removal/result calls.
 
 ## How the product works (decisions already made)
 
@@ -151,8 +158,18 @@ Practice only. Nothing takes deposits.
 - Widgets (started 4 Dec 2026). Android "BTC5 round" widget: live countdown to the round close (Chronometer),
   BTC price + price to beat + leading side from the current Binance 5m candle as of the last refresh (data-api.binance.vision,
   fallback api.binance.com). Refreshes when added, every 30 min, and 3 s after each round close via a non-waking alarm.
-  No account data (owner chose the account-free design by default). iPhone widget not built yet: it needs a WidgetKit
-  extension target added in CI and a second bundle ID/profile. iOS Live Activity not started.
+  No account data (owner chose the account-free design by default).
+  iPhone (same day, from the owner's friend's idea of a lock-screen box with price, UP/DOWN and timer): the same
+  round widget (small, medium, lock-screen rectangular) plus a round Live Activity (lock screen + Dynamic Island):
+  your side and stake, live countdown, price, price to beat, small chart; result for 15 min after the close. The web app
+  (liveTick/liveEnd in src/app.js) starts it on the first trade of a round, updates every 3 s while open, removes it on
+  selling out. No push updates yet: with the app closed only the countdown moves (stale after close + 20 s says
+  "open BTC5 for your result"). Live price while closed would need APNs push from a server sending every few seconds.
+  Apple setup done by Claude in the owner's Chrome: App ID "BTC5 Widgets" app.btc5.practice.BTC5Widgets, profile
+  "BTC5 Widgets App Store" (same distribution certificate), fetched into Codemagic as `btc5_widgets_appstore`;
+  ios_signing picks it up by bundle-ID prefix.
+  Agreed order after this: daily login reward (play money), metrics, then invite bonus. Owner's friend suggested
+  "dark patterns"; Claude advised keeping to friendly mechanics (no fake urgency or punishing streak loss).
 
 ## Direction for real money (nothing built)
 
