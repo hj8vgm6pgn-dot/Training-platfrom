@@ -93,7 +93,8 @@ Practice only. Nothing takes deposits.
   - The build with stats, the round-end banner and the Haptics plugin (commit `79e69a1`) was started by hand and is
     installed; the owner tested it on their iPhone on 4 Dec 2026 and reported it working.
   - 4 Dec 2026: Codemagic's Webhooks tab showed "No deliveries yet"; the owner clicked Update webhook and Codemagic
-    reported a webhook present in the repo. A notes-only push was made to test delivery.
+    reported a webhook present in the repo. The notes-only test push (`46dc64c`) showed up
+    under Recent deliveries, so the webhook works; app pushes should now start iOS builds automatically.
   - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
