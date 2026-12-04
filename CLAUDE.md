@@ -115,9 +115,11 @@ Practice only. Nothing takes deposits.
     under Recent deliveries, so the webhook works; app pushes should now start iOS builds automatically.
   - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
-- Backend: built on Vercel functions plus Upstash Redis (Railway's trial had expired). **Waiting on the owner to
-  connect the database** in Vercel (project → Storage → Upstash for Redis, free plan, connect to the project), then a
-  redeploy. Until then `/api/btc5?a=health` returns `{"ok": false, "setup": "database"}`.
+- Backend: Vercel functions plus Upstash Redis (Railway's trial had expired). Database connected 4 Dec 2026 by Claude
+  in the owner's signed-in Vercel (team `updown6`): Upstash for Redis, **Free plan**, Frankfurt, named
+  `btc5-leaderboard`, connected to project `btc5training` (Production and Preview) with prefix `KV`, so the env vars
+  are `KV_REST_API_URL` / `KV_REST_API_TOKEN`. Free plan limits: 500,000 commands a month, 256 MB. (There is also an
+  older Vercel project `training-platfrom` from the same repo; the live site is `btc5training`.)
 - 4 Dec 2026: the owner has bought a Google Play developer account (Android app next).
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
   native projects committed and the backend.
