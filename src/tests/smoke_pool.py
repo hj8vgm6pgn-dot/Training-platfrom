@@ -12,6 +12,8 @@ async def main():
         # Keep the test on the simulated price: if a live exchange connected mid-test, the app would
         # (correctly) return every practice trade made on the simulated price and the checks would break.
         await page.add_init_script("window.WebSocket = class { constructor() { setTimeout(() => this.onerror && this.onerror(), 0); } send() {} close() {} };")
+        # No BTC5 server in these tests: the leaderboard shows as not switched on.
+        await page.route('**/api/btc5**', lambda route: route.fulfill(status=200, content_type='application/json', body='{"off": true}'))
         await page.clock.install()
         # Pool is hidden unless the partner config turns it on (see CLAUDE.md), so turn it on for this test.
         await page.add_init_script('window.BTC5_CONFIG = { pool: true };')

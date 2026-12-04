@@ -1,0 +1,186 @@
+/* Server tests: node src/tests/test_server.js (run src/build.py first so api/_lib/engine.js exists).
+   Runs the real server logic against an in-memory database and made-up prices; no network. */
+const assert = require('assert');
+const path = require('path');
+const E = require(path.join(__dirname, '..', 'engine.js'));
+const { makeCore, weekStart } = require(path.join(__dirname, '..', '..', 'api', '_lib', 'core.js'));
+const near = (a, b, eps = 1e-6) => assert(Math.abs(a - b) <= eps, `${a} != ${b}`);
+
+const fakeDb = require(path.join(__dirname, 'fake_db.js'));
+
+/* ---------- made-up market: price(t) gives the price at each second ---------- */
+const T0 = 1800000000;   // a round start (divisible by 300)
+let nowMs = (T0 + 10) * 1000, price = () => 100000, marketDown = false;
+const market = {
+  async seconds(from, to) {
+    if (marketDown) throw new Error('down');
+    const out = [], end = Math.min(to, Math.floor(nowMs / 1000));
+    for (let t = from; t <= end; t++) out.push({ t, o: price(t - 1), c: price(t) });
+    return out;
+  },
+  async round(start) {
+    if (marketDown) throw new Error('down');
+    if (nowMs / 1000 < start + E.ROUND) return null;
+    return { open: price(start - 1), close: price(start + E.ROUND - 1) };
+  }
+};
+let seed = 1;
+const randomBytes = n => Buffer.from(Array.from({ length: n }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256));
+const F = fakeDb();
+const core = makeCore({ db: F.db, market, now: () => nowMs, randomBytes });
+const call = (action, body, token, method) => core.handle({ method: method || (body ? 'POST' : 'GET'), action, body, token, ip: '1.2.3.4' });
+const at = sec => { nowMs = sec * 1000; };
+
+(async () => {
+  /* joining */
+  assert.equal((await call('join', { name: 'x' })).status, 400);
+  assert.equal((await call('join', { name: '<script>' })).status, 400);
+  const j = await call('join', { name: '  Ana  ' });
+  assert.equal(j.status, 200, JSON.stringify(j.body));
+  const ana = j.body.code;
+  assert.match(ana, /^[A-Z0-9]{16}$/);
+  assert.equal(j.body.state.account.name, 'Ana'); assert.equal(j.body.state.account.balance, 1000);
+  assert.deepStrictEqual(j.body.state.history, []);
+  assert.equal((await call('join', { name: 'ANA' })).status, 409, 'names are unique ignoring case');
+  const bob = (await call('join', { name: 'Bob' })).body.code;
+  // signing in with the code, typed loosely
+  const loose = ana.toLowerCase().match(/.{4}/g).join('-');
+  assert.equal((await call('login', { code: loose })).body.state.account.name, 'Ana');
+  assert.equal((await call('login', { code: 'NOPE' })).status, 401);
+  assert.equal((await call('me', null, '')).status, 401);
+  assert.equal((await call('buy', null, ana, 'GET')).status, 405);
+  assert.equal((await call('nothing')).status, 404);
+  console.log('join tests passed');
+
+  /* instant buy at the server's own price; flat price means 50% fair, ask 51c */
+  let r = await call('buy', { side: 'up', amount: 10, expect: 0.51 }, ana);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  near(r.body.fill.price, 0.51); near(r.body.fill.shares, E.instantShares(10, 0.51));
+  near(r.body.account.balance, 990); near(r.body.round.positions.up.cost, 10); assert.equal(r.body.round.start, T0);
+  // the price the player saw was too good: refused, nothing charged
+  r = await call('buy', { side: 'up', amount: 10, expect: 0.45 }, ana);
+  assert.equal(r.status, 409); assert.match(r.body.error, /moved to 51¢/);
+  near((await call('me', null, ana)).body.account.balance, 990);
+  assert.equal((await call('buy', { side: 'sideways', amount: 10 }, ana)).status, 400);
+  assert.equal((await call('buy', { side: 'up', amount: 0.5 }, ana)).status, 400);
+  assert.equal((await call('buy', { side: 'up', amount: '10' }, ana)).status, 400);
+  assert.equal((await call('buy', { side: 'up', amount: 10.005 }, ana)).status, 400);
+  assert.equal((await call('buy', { side: 'up', amount: 5000 }, ana)).status, 400, 'more than the balance');
+  // the market is unreachable: refused with a clear message
+  marketDown = true; r = await call('buy', { side: 'up', amount: 10 }, ana); marketDown = false;
+  assert.equal(r.status, 503); assert.match(r.body.error, /live price/);
+  // the price data is stale: refused
+  const realSeconds = market.seconds;
+  market.seconds = async (f, t) => (await realSeconds(f, t)).slice(0, -20);
+  assert.equal((await call('buy', { side: 'up', amount: 10 }, ana)).status, 503);
+  market.seconds = realSeconds;
+  console.log('buy tests passed');
+
+  /* the server quote matches what the app computes from the same prices */
+  {
+    price = t => 100000 * (1 + 0.00002 * Math.max(0, t - T0));   // rising through the round
+    at(T0 + 60);
+    const cands = await market.seconds(T0 - 600, T0 + 60);
+    let v = E.SIGMA_DEFAULT ** 2;
+    for (let i = 1; i < cands.length; i++) v = E.nextVariance(v, cands[i - 1].c, cands[i].c);
+    const q = E.quote(E.fairUp(price(T0 + 60), price(T0 - 1), E.sigmaFrom(v), E.ROUND - 60));
+    r = await call('buy', { side: 'down', amount: 10 }, bob);
+    near(r.body.fill.price, q.down.ask);
+  }
+
+  /* selling early */
+  r = await call('sell', { side: 'up', expect: 0.1 }, ana);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const upAsk = r.body.sale.price;
+  near(r.body.sale.proceeds, E.sellProceeds(E.instantShares(10, 0.51), upAsk));
+  assert.equal(r.body.round.positions.up, null); assert.equal(r.body.history.length, 1); assert(r.body.history[0].sold);
+  assert.equal(r.body.account.trades, 1);
+  assert.equal((await call('sell', { side: 'up' }, ana)).status, 404);
+  console.log('sell tests passed');
+
+  /* limit orders: refused at or above the ask; fill when the ask comes down; cancel returns the money */
+  price = () => 100000;
+  at(T0 + 100);
+  r = await call('limit', { side: 'up', amount: 20, cents: 51 }, ana);
+  assert.equal(r.status, 409, 'would fill right away');
+  assert.equal((await call('limit', { side: 'up', amount: 20, cents: 0 }, ana)).status, 400);
+  r = await call('limit', { side: 'down', amount: 20, cents: 30 }, ana);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); const orderId = r.body.order.id;
+  r = await call('limit', { side: 'up', amount: 5, cents: 10 }, ana);
+  const cancelId = r.body.order.id;
+  const balBefore = r.body.account.balance;
+  r = await call('cancel', { id: cancelId }, ana);
+  assert(r.body.cancelled); near(r.body.account.balance, balBefore + 5);
+  assert.equal((await call('cancel', { id: cancelId }, ana)).status, 404);
+  // price climbs well above the open: DOWN gets cheap and the 30c order fills
+  price = t => (t <= T0 + 110 ? 100000 : 100000 * (1 + 0.0004 * Math.min(t - T0 - 110, 20)));
+  at(T0 + 140);
+  r = await call('me', null, ana);
+  assert.equal(r.body.fills.length, 1); assert.equal(r.body.fills[0].id, orderId);
+  assert(r.body.fills[0].t > T0 + 110 && r.body.fills[0].t < T0 + 140);
+  near(r.body.round.positions.down.shares, 20 / 0.30); assert.equal(r.body.round.orders.length, 0);
+  // and a new order nowhere near the market stays waiting, to be returned at the close
+  r = await call('limit', { side: 'up', amount: 7, cents: 1 }, ana);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  console.log('limit tests passed');
+
+  /* no new orders in the last 5 seconds */
+  at(T0 + E.ROUND - 3);
+  r = await call('buy', { side: 'up', amount: 10 }, ana);
+  assert.equal(r.status, 409); assert.match(r.body.error, /closing/);
+
+  /* settlement: the round closed far above the open, so UP won. Ana held DOWN from the limit: a loss. */
+  at(T0 + E.ROUND + 1);
+  r = await call('me', null, ana);
+  assert.equal(r.body.settled.length, 0, 'not settled until 2 s after the close'); assert.equal(r.body.pending, 1);
+  at(T0 + E.ROUND + 3);
+  const balPre = r.body.account.balance;
+  r = await call('me', null, ana);
+  assert.equal(r.body.settled.length, 1); const s = r.body.settled[0];
+  assert.equal(s.result, 'up'); assert(s.had); near(s.net, -20); near(s.returned, 7);
+  near(r.body.account.balance, balPre + 7);
+  assert.equal(r.body.pending, 0); assert.equal(r.body.account.trades, 2); assert.equal(r.body.account.wins, 1, 'the early sale was at a profit'); assert.equal(r.body.account.streak, 0);
+  assert.equal((await call('me', null, ana)).body.settled.length, 0, 'settles only once');
+  r = await call('me', null, bob);
+  assert.equal(r.body.settled[0].result, 'up'); near(r.body.settled[0].net, -10);
+  console.log('settlement tests passed');
+
+  /* a winning round for Bob, then the leaderboard */
+  price = () => 100000;
+  at(T0 + E.ROUND + 20);
+  r = await call('buy', { side: 'up', amount: 50 }, bob);
+  const bobShares = r.body.fill.shares;
+  price = t => (t < T0 + E.ROUND + 30 ? 100000 : 100500);
+  at(T0 + 2 * E.ROUND + 5);
+  r = await call('me', null, bob);
+  near(r.body.settled[0].net, bobShares - 50); assert.equal(r.body.account.wins, 1); assert.equal(r.body.account.best, 1);
+  const lb = (await call('lb', null, bob)).body;
+  assert.deepStrictEqual(lb.all.map(x => x.name), ['Bob', 'Ana']);
+  assert(lb.all[0].me && !lb.all[1].me);
+  assert.equal(lb.you.all.rank, 1); near(lb.you.all.net, Math.round((bobShares - 60) * 100) / 100, 0.006);
+  assert.equal(lb.weekStart, weekStart(T0 + 2 * E.ROUND));
+  assert.equal(new Date(lb.weekStart * 1000).getUTCDay(), 1, 'weeks start on Monday');
+  const anon = (await call('lb')).body;
+  assert.equal(anon.you, undefined); assert.equal(anon.week.length, 2);
+  console.log('leaderboard tests passed');
+
+  /* top-ups: only when nearly out of money, and never counted as profit */
+  assert.equal((await call('topup', {}, ana)).status, 400);
+  const id = F.kv.get('name:ana'); const acct = JSON.parse(F.kv.get('u:' + id)); acct.balance = 3; F.kv.set('u:' + id, JSON.stringify(acct));
+  r = await call('topup', {}, ana);
+  assert.equal(r.status, 200); assert.equal(r.body.account.balance, 1000); assert.equal(r.body.account.topups, 1);
+  near(r.body.account.net, acct.net);
+  console.log('top-up tests passed');
+
+  /* the lock: a second request while one is running is refused, not doubled */
+  F.kv.set('lock:' + id, '1');
+  assert.equal((await call('buy', { side: 'up', amount: 10 }, ana)).status, 409);
+  F.kv.delete('lock:' + id);
+  assert.equal(F.kv.has('lock:' + id), false);
+
+  /* too many new accounts from one network */
+  let last;
+  for (let i = 0; i < 12; i++) last = await call('join', { name: 'p' + i });
+  assert.equal(last.status, 429);
+  console.log('server tests passed');
+})().catch(e => { console.error(e); process.exit(1); });

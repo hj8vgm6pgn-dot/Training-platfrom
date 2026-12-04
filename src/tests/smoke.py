@@ -14,6 +14,8 @@ async def main():
         # Keep the test on the simulated price: if a live exchange connected mid-test, the app would
         # (correctly) return every practice trade made on the simulated price and the checks would break.
         await page.add_init_script("window.WebSocket = class { constructor() { setTimeout(() => this.onerror && this.onerror(), 0); } send() {} close() {} };")
+        # No BTC5 server in these tests: the leaderboard shows as not switched on.
+        await page.route('**/api/btc5**', lambda route: route.fulfill(status=200, content_type='application/json', body='{"off": true}'))
         await page.clock.install()
         await page.goto(pathlib.Path(page_path).resolve().as_uri())
         await page.clock.run_for(1500)
@@ -61,6 +63,7 @@ async def main():
         print('history rows', await page.locator('#history .row').count(), '|', await t('#histSummary'), '| pos:', await t('#positions'))
         await page.reload(); await page.clock.run_for(1000)
         print('after reload: bal', await t('#balance'), '| amts', (await t('#amounts')).replace('\n', ' '))
+        assert 'opens soon' in (await t('#lb')), 'leaderboard should say it is not on yet'
         print('errors', errs)
         await b.close()
 asyncio.run(main())

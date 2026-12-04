@@ -27,6 +27,14 @@ Practice only. Nothing takes deposits.
 - `app/`: Capacitor 8 project (bundle ID `app.btc5.practice`). `ios/` and `android/` are generated in CI, not committed.
 - `codemagic.yaml` (repo root, where Codemagic looks for it): cloud build recipe, with `working_directory: app`.
 - `.vercelignore` keeps `src/`, `app/` and these notes off the public site.
+- `api/btc5.js`: the leaderboard server, a Vercel function at `/api/btc5?a=<action>` (actions: health, lb, join, login,
+  me, buy, limit, cancel, sell, topup). Logic in `api/_lib/core.js` (pure; database and prices passed in);
+  `api/_lib/services.js` talks to Upstash Redis (env `KV_REST_API_URL`/`KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*`
+  names) and Binance candles (`data-api.binance.vision`, then `api.binance.com`). `api/_lib/engine.js` is a copy of
+  `src/engine.js` written by `src/build.py`: do not edit it. `vercel.json` runs functions in Frankfurt (`fra1`).
+- Server tests: `node src/tests/test_server.js` (fake database and prices). `src/tests/smoke_ranked.py` plays an account
+  end to end against `src/tests/dev_server.js` (real server code, in-memory database, fake live prices) in real time,
+  about 20 s; it needs Node. The other smoke tests answer the API with `{off: true}`.
 
 ## How the product works (decisions already made)
 
@@ -55,7 +63,17 @@ Practice only. Nothing takes deposits.
   `@capacitor/haptics` plugin (added to `app/package.json`), Android browsers use `navigator.vibrate`, iPhone Safari
   cannot vibrate. Under the price chart, "UP chance this round" plots the model's UP probability through the round
   (market mode only).
-- Balance, presets and history are stored in the browser's localStorage only.
+- **Leaderboard and accounts (built 4 Dec 2026, owner said "Yes, start it").** Play money only. Joining needs just a
+  name (2-16 chars, unique ignoring case); the account is a private 16-character code shown as XXXX-XXXX-XXXX-XXXX
+  (no email, no password), stored on the phone and used to sign in elsewhere. A joined player gets a separate $1,000
+  balance; the phone's practice balance is kept untouched and returns on sign-out. Every leaderboard trade goes to the
+  server, which re-prices it from Binance 1-second candles with the same engine maths (fills at the server price if it is
+  no more than 5¢ worse than what the player saw, else refuses with the new price), fills limit orders by replaying the
+  seconds since placement, and settles rounds from Binance's 5-minute candle (2 s after the close; voided and refunded
+  if no price after an hour). Ranking is profit from settled trades: this week (Monday 00:00 UTC) and all time. Top-up
+  back to $1,000 is allowed below $10 and never counts as profit. Leaderboard play is Market only and needs a live price.
+  Up to 10 new accounts per network per hour. Until the database is connected the app shows "The leaderboard opens soon".
+- Balance, presets and history are stored in the browser's localStorage only (leaderboard accounts: on the server).
 - `window.BTC5_CONFIG` (brand, starting balance, colours, pool) is the rebranding seam for a partner.
 
 ## Status
@@ -97,8 +115,10 @@ Practice only. Nothing takes deposits.
     under Recent deliveries, so the webhook works; app pushes should now start iOS builds automatically.
   - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
-- Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
-  Railway trial on their account has expired; Vercel plus a hosted database was the alternative offered.
+- Backend: built on Vercel functions plus Upstash Redis (Railway's trial had expired). **Waiting on the owner to
+  connect the database** in Vercel (project → Storage → Upstash for Redis, free plan, connect to the project), then a
+  redeploy. Until then `/api/btc5?a=health` returns `{"ok": false, "setup": "database"}`.
+- 4 Dec 2026: the owner has bought a Google Play developer account (Android app next).
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
   native projects committed and the backend.
 

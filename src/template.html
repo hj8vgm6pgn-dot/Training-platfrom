@@ -122,6 +122,22 @@ section h2 span:last-child { font: 400 12px var(--font-num); color: var(--muted)
 .book-you { margin-left: 6px; font: 800 9px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 4px; border-radius: 3px; background: var(--text); color: var(--bg); vertical-align: 1px; }
 .book-mid { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 500 12px var(--font-num); color: var(--text); }
 .book-split { font: 600 10px/1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding: 6px 0 2px; }
+.seg.lb-tabs { margin-bottom: 8px; }
+.lb-row { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.lb-row.mine { font-weight: 700; }
+.lb-rank { font-size: 12px; color: var(--muted); }
+.lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-gap { text-align: center; color: var(--muted); padding: 2px 0; }
+.acct { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.acct-form { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.acct-form input { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 10px; font: 500 15px var(--font-ui); }
+.acct-form button, .btn-solid { background: var(--text); color: var(--bg); border: 0; border-radius: 4px; padding: 0 16px; font-weight: 700; font-size: 13px; }
+.btn-solid { padding: 10px 16px; align-self: flex-start; }
+.link { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; font-size: 13px; text-align: left; align-self: flex-start; }
+.acct-line { margin: 0; font-size: 14px; }
+.acct-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.acct-code { margin: 0; font-size: 18px; letter-spacing: 0.06em; padding: 10px; border: 1px dashed var(--muted); border-radius: 4px; text-align: center; -webkit-user-select: all; user-select: all; }
+.acct-msg:empty { display: none; }
 .trade-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font: 400 12.5px var(--font-num); }
 .trade-row.mine { font-weight: 600; }
 .trade-time { color: var(--muted); font-size: 11.5px; }
@@ -225,6 +241,16 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
       <div class="rows" id="history"></div>
     </section>
 
+    <section aria-labelledby="h-lb" id="lbSec">
+      <h2 class="label" id="h-lb"><span>Leaderboard</span><span>profit · play money</span></h2>
+      <div class="seg lb-tabs" role="group" aria-label="Leaderboard period" id="lbTabs" hidden>
+        <button type="button" id="lbTab-week" aria-pressed="true">This week</button>
+        <button type="button" id="lbTab-all" aria-pressed="false">All time</button>
+      </div>
+      <div id="lb"></div>
+      <div class="acct" id="acctBox"></div>
+    </section>
+
     <section aria-labelledby="h-book" id="bookSec">
       <h2 class="label" id="h-book"><span>Order book</span><span>practice</span></h2>
       <div class="seg book-tabs" role="group" aria-label="Order book side">
@@ -251,6 +277,7 @@ footer.trade { border-top: 1px solid var(--line); background: var(--bg); padding
         <div><dt>Order book and trade history</dt><dd>The order book shows prices people are waiting to sell at (top) and buy at (bottom), and trade history shows the latest trades. This is practice, so everyone else in them is simulated around the app's prices. Your own limit orders and trades are real and marked You.</dd></div>
         <div><dt>UP chance</dt><dd>The line under the chart shows how likely UP looked through the round, from the same model that sets the prices. The dashed line is 50%.</dd></div>
         <div><dt>Your stats</dt><dd>Profit, win rate and best streak count your settled trades (your last 500). A position sold early at a profit counts as a win. Money returned to you is not counted. Resetting the practice balance clears them.</dd></div>
+        <div><dt>Leaderboard</dt><dd>Join with a name to play on the leaderboard: a separate play-money balance of $1,000 whose trades the BTC5 server checks against live Binance prices and settles itself, so every score is fair. Players are ranked by profit from settled trades, this week (from Monday 00:00 UTC) and all time. If you run low you can top up, which never counts as profit. Your account is a private code with no email: save it to sign in on another phone. Signing out returns you to your practice balance on this phone.</dd></div>
         <div><dt>Selling early</dt><dd>You can sell a position back before the round closes, at the current price less the 1% fee. New orders and sales stop in the final 5 seconds.</dd></div>
         <div id="poolHelp"><dt>Pool mode</dt><dd>Switch to Pool at the top to try the other format. Everyone stakes on UP or DOWN during the first 2 minutes of a round. When entries close, the pot is fixed. Winners split it in proportion to their stake after a 3% platform cut. The multiplier on each button is an estimate until entries close, and there is no selling early. In practice the other players are simulated.</dd></div>
         <div><dt>Practice only</dt><dd>Balances here are play money with no value. Nothing is deposited, withdrawn or paid out.</dd></div>

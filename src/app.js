@@ -23,9 +23,12 @@
     round: { start: null, open: null },
     positions: { up: null, down: null }, orders: [], results: [],
     silent: false, orderSeq: 1,
-    trades: [], tradesDirty: true, crowdSeeded: false, bookSide: 'up'   // practice trade history (newest first) and the order book tab
+    trades: [], tradesDirty: true, crowdSeeded: false, bookSide: 'up',  // practice trade history (newest first) and the order book tab
+    acct: store.get('acct', null), account: null,                        // leaderboard account ({ code, name }) and its latest totals
+    lb: null, lbState: 'loading', lbTab: 'week', codeForm: false, showCode: false
   };
   if (!S.presets.includes(S.amount)) S.amount = S.presets[0];
+  if (S.acct) { S.balance = S.acct.balance != null ? S.acct.balance : START_BALANCE; S.history = []; }   // the server holds the real figures
 
   /* ---------- formatting ---------- */
   const usd = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -99,9 +102,10 @@
   }
 
   function persist() {
-    store.set('balance', S.balance); store.set('presets', S.presets);
-    store.set('amount', S.amount); store.set('history', S.history.slice(0, 500));
-    store.set('product', S.product);
+    store.set('presets', S.presets); store.set('amount', S.amount); store.set('product', S.product);
+    // On the leaderboard the server keeps the money; the practice balance on this phone stays untouched for later.
+    if (S.acct) { store.set('acct', { code: S.acct.code, name: S.acct.name, balance: S.balance }); return; }
+    store.set('balance', S.balance); store.set('history', S.history.slice(0, 500));
     store.set('open', { start: S.round.start, feed: S.feed, positions: S.positions, orders: S.orders, pool: S.pool });
   }
 
@@ -110,7 +114,8 @@
     const sec = Math.floor(tsMs / 1000);
     const rs = E.roundStart(sec);
     if (S.round.start == null) {
-      S.round = { start: rs, open: price }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
+      const known = S.knownOpen && S.knownOpen.start === rs ? S.knownOpen.open : price;   // the exchange's open, if history came first
+      S.round = { start: rs, open: known }; S.pool = newPool(rs); if (!S.silent) catchUpPool();
     } else if (rs !== S.round.start) {
       const boundaryMs = (S.round.start + E.ROUND) * 1000;
       const stale = boundaryMs - S.lastTickMs > 10000 || rs - S.round.start > E.ROUND;
@@ -130,6 +135,15 @@
 
   function closeRound(close, voided) {
     const open = S.round.open;
+    if (S.acct) {   // leaderboard play: the server settles the round from Binance's prices, then sync() shows the result
+      if (!voided) { S.results.unshift({ start: S.round.start, open, close, result: E.settle(open, close) }); if (S.results.length > 12) S.results.length = 12; }
+      const was = S.positions.up || S.positions.down || S.orders.length;
+      S.positions = { up: null, down: null }; S.orders = [];
+      if (S.silent) return;
+      S.limitSide = null;
+      if (was) say('Round closed. Getting your result from the BTC5 server…');
+      setTimeout(sync, 4000); structure(); return;
+    }
     const result = E.settle(open, close);
     let cost = 0, payout = 0, had = false;
     for (const s of SIDES) {
@@ -173,6 +187,11 @@
 
   function fillLimits() {
     if (!S.orders.length) return;
+    if (S.acct) {   // the server decides fills; ask it when the price here says an order should have filled
+      const q = quotes();
+      if (S.orders.some(o => q[o.side].ask <= o.price + 1e-9)) syncSoon();
+      return;
+    }
     const q = quotes(); let changed = false;
     S.orders = S.orders.filter(o => {
       if (q[o.side].ask > o.price + 1e-9) return true;
@@ -197,6 +216,7 @@
     return true;
   }
   function buyInstant(side) {
+    if (S.acct) return rankedBuy(side);
     if (!guard()) return;
     const ask = quotes()[side].ask;
     const shares = E.instantShares(S.amount, ask);
@@ -209,6 +229,7 @@
     const side = S.limitSide; if (!side || !guard()) return;
     const c = Math.round(Number($('limitPrice').value));
     if (!(c >= 1 && c <= 99)) { say('Set a limit price between 1¢ and 99¢.'); return; }
+    if (S.acct) return rankedLimit(side, c);
     const ask = quotes()[side].ask;
     if (c / 100 >= ask - 1e-9) { say(`${c}¢ would fill right away. Switch to Instant, or set a price below ${cents(ask)}.`); return; }
     S.balance -= S.amount;
@@ -219,6 +240,7 @@
   function sell(side) {
     const pos = S.positions[side]; if (!pos) return;
     if (locked()) { say('This round is closing. Positions now settle at the close.'); return; }
+    if (S.acct) return rankedSell(side);
     const bid = quotes()[side].bid;
     const proceeds = E.sellProceeds(pos.shares, bid);
     S.balance += proceeds;
@@ -229,6 +251,7 @@
     persist(); structure(); render();
   }
   function cancelOrder(id) {
+    if (S.acct) return rankedCancel(id);
     const o = S.orders.find(x => x.id === id); if (!o) return;
     S.balance += o.amount; S.orders = S.orders.filter(x => x.id !== id);
     say('Limit order cancelled.'); persist(); structure(); render();
@@ -289,7 +312,7 @@
     $('roundTime').textContent = `${clock(S.round.start)} to ${clock(S.round.start + E.ROUND)}`;
     $('balance').textContent = usd(S.balance);
     const ip = inPlay();
-    $('inPlay').textContent = ip > 0 ? `${usd(ip)} in play` : 'Practice money';
+    $('inPlay').textContent = ip > 0 ? `${usd(ip)} in play` : S.acct ? `${S.acct.name} · leaderboard` : 'Practice money';
 
     const limitC = Number($('limitPrice').value) / 100;
     const isPool = S.product === 'pool', pl = S.pool;
@@ -455,7 +478,7 @@
       row.append(info, pl); hist.append(row);
     }
     const st = E.stats(S.history), sb = $('stats');
-    $('histSummary').textContent = st.trades ? `${st.trades} trades · ${st.wins} won` : '';
+    $('histSummary').textContent = st.trades ? `${st.trades} ${st.trades === 1 ? 'trade' : 'trades'} · ${st.wins} won` : '';
     sb.textContent = ''; sb.hidden = !st.trades;
     const tile = (label, value, side) => {
       const t = el('div', 'stat'), v = el('span', 'num stat-val', value);
@@ -467,6 +490,9 @@
       tile('Win rate', Math.round(st.winRate * 100) + '%');
       tile('Best streak', `${st.bestStreak} ${st.bestStreak === 1 ? 'win' : 'wins'}`);
     }
+
+    $('resetBtn').hidden = !!S.acct;
+    renderBoard();
 
     const am = $('amounts'); am.textContent = '';
     S.presets.forEach(v => {
@@ -574,7 +600,7 @@
     render();
   }
   function setProduct(p) {
-    S.product = CFG.pool && p === 'pool' ? 'pool' : 'market';
+    S.product = CFG.pool && p === 'pool' && !S.acct ? 'pool' : 'market';   // the leaderboard counts Market only
     $('prodMarket').setAttribute('aria-pressed', String(S.product === 'market'));
     $('prodPool').setAttribute('aria-pressed', String(S.product === 'pool'));
     $('prodNote').textContent = S.product === 'pool'
@@ -620,6 +646,198 @@
     say('Practice balance reset to ' + usd0(START_BALANCE) + '.'); persist(); structure(); render();
   }
 
+  /* ---------- leaderboard play: an account on the BTC5 server (play money) ----------
+     Joining needs only a name. The server checks every trade against live Binance prices and settles the
+     rounds, so scores are fair. The account is reached with a private code kept on this phone; the
+     practice balance stays on the phone untouched and comes back after signing out. */
+  const API = CFG.api || (location.hostname === 'btc5training.vercel.app' ? '/api/btc5' : 'https://btc5training.vercel.app/api/btc5');
+  const fmtCode = c => (c || '').match(/.{1,4}/g).join('-');
+  let apiChain = Promise.resolve(), lastSync = 0, pendingTries = 0, signOutArmed = null;
+  /* Requests that change the account run one at a time, in order (solo requests skip the queue). */
+  function api(action, body, solo) {
+    const run = async () => {
+      const opts = { method: body ? 'POST' : 'GET', headers: {} };
+      if (S.acct) opts.headers.Authorization = 'Bearer ' + S.acct.code;
+      if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+      let r;
+      try { r = await fetch(API + '?a=' + action, opts); } catch (e) { throw Object.assign(new Error('Could not reach the BTC5 server. Check your connection and try again.'), { status: 0 }); }
+      let j = {}; try { j = await r.json(); } catch (e) { /* empty reply */ }
+      if (!r.ok) throw Object.assign(new Error(j.error || 'The BTC5 server had a problem. Try again.'), { status: r.status });
+      return j;
+    };
+    if (solo) return run();
+    const p = apiChain.then(run, run);
+    apiChain = p.catch(() => {});
+    return p;
+  }
+  /* Take the server's figures: balance, this round's positions and orders, history, fills and results. */
+  function applyState(st) {
+    if (!S.acct || !st || !st.account) return;
+    S.account = st.account; S.acct.name = st.account.name;
+    S.balance = st.account.balance;
+    const cur = st.round && st.round.start === E.roundStart(Math.floor(nowSec()));
+    S.positions = cur ? { up: st.round.positions.up || null, down: st.round.positions.down || null } : { up: null, down: null };
+    S.orders = cur ? st.round.orders : [];
+    if (st.history) S.history = st.history;
+    for (const f of st.fills || []) {
+      logTrade({ t: f.t * 1000, side: f.side, kind: 'buy', price: f.price, amount: f.amount, mine: true });
+      say(`Limit filled: ${NAME[f.side]} at ${cents(f.price)}, no fee.`);
+    }
+    for (const r of st.settled || []) announce(r);
+    if ((st.settled || []).length) { pendingTries = 0; loadBoard(); }
+    if (st.pending && pendingTries++ < 24) setTimeout(sync, 5000);
+    persist(); structure(); render();
+  }
+  function announce(r) {
+    if (r.voided) { if (r.had) say('That round could not be priced, so your money was returned.'); return; }
+    if (r.had) {
+      say(`Round closed ${NAME[r.result]}. ${r.net >= 0 ? 'You won ' + usd(r.net) : 'You lost ' + usd(-r.net)}.`, r.net >= 0 ? 'up' : 'down');
+      roundBanner(r.result, r.net, r.open, r.close);
+    } else if (r.returned) say(`Round closed ${NAME[r.result]}. Unfilled limit orders were returned.`);
+  }
+  function sync() {
+    if (!S.acct) return;
+    lastSync = Date.now();
+    api('me').then(applyState).catch(e => {
+      if (e.status === 401) leave('This account was not found on the BTC5 server, so you are back to practice money.');
+    });
+  }
+  function syncSoon() { if (Date.now() - lastSync > 3000) sync(); }
+  function liveOnly() {
+    if (S.feed === 'live') return true;
+    say('Leaderboard trades use live prices. Waiting for the live price…'); return false;
+  }
+  async function rankedBuy(side) {
+    if (!liveOnly() || !guard()) return;
+    const amount = S.amount;
+    try {
+      const st = await api('buy', { side, amount, expect: quotes()[side].ask }), f = st.fill;
+      logTrade({ t: Date.now(), side, kind: 'buy', price: f.price, amount, mine: true });
+      applyState(st);
+      say(`Bought ${NAME[side]}: ${usd0(amount)} at ${cents(f.price)}. Wins ${usd(f.shares)} if BTC closes ${side === 'up' ? 'at or above' : 'below'} the price to beat.`, side);
+    } catch (e) { say(e.message); }
+  }
+  async function rankedLimit(side, c) {
+    if (!liveOnly()) return;
+    const amount = S.amount;
+    try {
+      applyState(await api('limit', { side, amount, cents: c }));
+      say(`Limit placed: ${NAME[side]} ${usd0(amount)} at ${c}¢. It fills if the price drops to ${c}¢.`);
+    } catch (e) { say(e.message); }
+  }
+  async function rankedSell(side) {
+    if (!liveOnly()) return;
+    try {
+      const st = await api('sell', { side, expect: quotes()[side].bid }), x = st.sale;
+      logTrade({ t: Date.now(), side, kind: 'sell', price: x.price, amount: x.proceeds, mine: true });
+      applyState(st);
+      say(`Sold ${NAME[side]} at ${cents(x.price)} for ${usd(x.proceeds)} (${signed(x.proceeds - x.cost)}).`);
+      loadBoard();   // a sale counts on the leaderboard straight away
+    } catch (e) { say(e.message); }
+  }
+  async function rankedCancel(id) {
+    try {
+      const st = await api('cancel', { id });
+      applyState(st);
+      say(st.cancelled ? 'Limit order cancelled.' : 'That order had already filled.');
+    } catch (e) { say(e.message); sync(); }
+  }
+  async function topUp() {
+    try { applyState(await api('topup', {})); say(`Balance topped up to ${usd0(START_BALANCE)}. Top-ups do not change your leaderboard profit.`); }
+    catch (e) { say(e.message); }
+  }
+  async function joinOrLogin(kind, value) {
+    const msg = $('acctMsg'); msg.textContent = kind === 'join' ? 'Joining…' : 'Signing in…';
+    try {
+      const r = await api(kind, kind === 'join' ? { name: value } : { code: value }, true);
+      refundOpen(); persist();   // practice trades in this round go back to the practice balance, which is kept for later
+      S.acct = { code: r.code || String(value).toUpperCase().replace(/[^A-Z0-9]/g, ''), name: r.state.account.name };
+      S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
+      S.codeForm = false; S.showCode = kind === 'join';
+      setProduct('market');
+      applyState(r.state);
+      say(kind === 'join' ? `Welcome, ${S.acct.name}! You have ${usd0(START_BALANCE)} on the leaderboard. Save your code below.` : `Signed in as ${S.acct.name}.`);
+      loadBoard();
+    } catch (e) { msg.textContent = e.message; }
+  }
+  function leave(reason) {
+    S.acct = null; S.account = null; store.set('acct', null);
+    S.balance = store.get('balance', START_BALANCE); S.history = store.get('history', []);
+    S.positions = { up: null, down: null }; S.orders = []; S.showCode = false;
+    S.trades = S.trades.filter(t => !t.mine); S.tradesDirty = true;
+    say(reason); structure(); render(); loadBoard();
+  }
+  async function loadBoard() {
+    try { const r = await api('lb', null, true); if (r.off) S.lbState = 'off'; else { S.lb = r; S.lbState = 'ok'; } }
+    catch (e) { S.lbState = e.status === 503 ? 'off' : S.lb ? 'ok' : 'error'; }
+    renderBoard();
+  }
+  function plSpan(n) { const p = el('span', 'pl', signed(n)); p.dataset.side = n >= 0 ? 'up' : 'down'; return p; }
+  function renderBoard() {
+    const box = $('lb'); box.textContent = '';
+    for (const k of ['week', 'all']) $('lbTab-' + k).setAttribute('aria-pressed', String(S.lbTab === k));
+    $('lbTabs').hidden = S.lbState !== 'ok';
+    if (S.lbState === 'off') box.append(el('p', 'empty', 'The leaderboard opens soon.'));
+    else if (S.lbState === 'loading') box.append(el('p', 'empty', 'Loading the leaderboard…'));
+    else if (S.lbState === 'error') box.append(el('p', 'empty', 'Could not load the leaderboard. It will try again shortly.'));
+    else {
+      const rows = S.lb[S.lbTab] || [];
+      if (!rows.length) box.append(el('p', 'empty', S.lbTab === 'week' ? 'No results this week yet. Be the first.' : 'Nobody has joined yet. Be the first.'));
+      const row = x => { const r = el('div', 'lb-row' + (x.me ? ' mine' : '')); r.append(el('span', 'lb-rank num', '#' + x.rank), el('span', 'lb-name', x.name), plSpan(x.net)); return r; };
+      for (const x of rows.slice(0, 20)) box.append(row(x));
+      const you = S.lb.you && S.lb.you[S.lbTab];
+      if (you && you.rank > 20) { box.append(el('div', 'lb-gap', '⋯')); box.append(row({ rank: you.rank, name: S.lb.you.name, net: you.net, me: true })); }
+    }
+    renderAccount();
+  }
+  let acctKey = '';
+  function renderAccount() {
+    const a = S.account, canTop = !!(S.acct && a && a.balance + a.inPlay < 10);
+    const key = [S.lbState === 'off', !!S.acct, S.acct && S.acct.name, S.codeForm, S.showCode, canTop].join('|');
+    if (key === acctKey) return;   // rebuilt only when something changes, so typing is never wiped
+    acctKey = key;
+    const box = $('acctBox'); box.textContent = '';
+    if (S.lbState === 'off') return;
+    const button = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    const msg = el('p', 'note acct-msg'); msg.id = 'acctMsg'; msg.setAttribute('role', 'status');
+    if (!S.acct) {
+      const f = el('form', 'acct-form'), i = el('input'), b = el('button', null, S.codeForm ? 'Sign in' : 'Join');
+      i.id = S.codeForm ? 'loginCode' : 'joinName';
+      i.placeholder = S.codeForm ? 'Your code' : 'Pick a name';
+      i.maxLength = S.codeForm ? 24 : 16; i.autocomplete = 'off'; i.spellcheck = false;
+      if (S.codeForm) i.autocapitalize = 'characters';
+      i.setAttribute('aria-label', S.codeForm ? 'Your account code' : 'Your name on the leaderboard');
+      b.type = 'submit'; f.append(i, b);
+      f.addEventListener('submit', ev => { ev.preventDefault(); joinOrLogin(S.codeForm ? 'login' : 'join', i.value); });
+      box.append(f, msg);
+      if (!S.codeForm) box.append(el('p', 'note', `Join to play on the leaderboard. It is free play money and needs only a name. You start with a fresh ${usd0(START_BALANCE)}, and the BTC5 server checks every trade against live prices, so all scores are fair. Your practice balance stays on this phone for later.`));
+      box.append(button('link', S.codeForm ? 'New here? Join with a name instead' : 'Joined on another phone? Sign in with your code', () => { S.codeForm = !S.codeForm; renderAccount(); }));
+      return;
+    }
+    const head = el('p', 'acct-line'); head.append('Playing as ', el('b', null, S.acct.name));
+    box.append(head);
+    if (canTop) box.append(button('btn-solid', `Top up to ${usd0(START_BALANCE)}`, topUp));
+    if (S.showCode) {
+      const c = el('p', 'acct-code num', fmtCode(S.acct.code)); c.id = 'acctCode';
+      box.append(c, el('p', 'note', 'This code is your account. Keep it private and save it somewhere safe: it is the only way to sign in on another phone or after signing out.'));
+    }
+    const row = el('div', 'acct-btns');
+    row.append(button('btn-line', S.showCode ? 'Hide my code' : 'Show my code', () => { S.showCode = !S.showCode; renderAccount(); }));
+    if (S.showCode) row.append(button('btn-line', 'Copy code', () => {
+      try { navigator.clipboard.writeText(fmtCode(S.acct.code)).then(() => say('Code copied.'), () => say('Press and hold the code to copy it.')); } catch (e) { say('Press and hold the code to copy it.'); }
+    }));
+    const out = button('btn-line', 'Sign out', () => {
+      if (!signOutArmed) {
+        out.textContent = 'Tap again to sign out';
+        say('Signing out returns you to practice money. You need your code to come back.');
+        signOutArmed = setTimeout(() => { signOutArmed = null; out.textContent = 'Sign out'; }, 4000);
+        return;
+      }
+      clearTimeout(signOutArmed); signOutArmed = null; leave('Signed out. You are back to practice money.');
+    });
+    row.append(out); box.append(row, msg);
+  }
+
   /* ---------- simulated feed (used when no live feed is reachable) ---------- */
   let simTimer = null, simPrice = 0;
   function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -656,7 +874,8 @@
   }
   function goLive(src) {
     clearInterval(simTimer);
-    refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
+    if (!S.acct) refundOpen('Live prices connected. Practice trades made on the simulated price were returned.');
+    else setTimeout(sync, 1500);   // leaderboard trades live on the server; fetch them for the live round
     S.feed = 'live'; S.feedName = src.name;
     S.secs = []; S.results = []; S.round = { start: null, open: null }; S.pool = null;
     S.trades = []; S.tradesDirty = true; S.crowdSeeded = false;   // practice trades seen on the simulated price no longer apply
@@ -679,9 +898,11 @@
         const r = await fetch('https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300');
         candles = (await r.json()).slice(0, 12).reverse().map(k => ({ start: k[0], open: Number(k[3]), close: Number(k[4]) }));
       }
-      const cur = candles.find(c => c.start === S.round.start);
-      if (cur && cur.open > 0) S.round.open = cur.open;
-      const done = candles.filter(c => c.start < S.round.start).reverse();
+      // the round's real opening price; if no live price has arrived yet, keep it for when the round starts here
+      const rs = S.round.start != null ? S.round.start : E.roundStart(Math.floor(nowSec()));
+      const cur = candles.find(c => c.start === rs);
+      if (cur && cur.open > 0) { S.knownOpen = { start: rs, open: cur.open }; if (S.round.start === rs) S.round.open = cur.open; }
+      const done = candles.filter(c => c.start < rs).reverse();
       const have = new Set(S.results.map(r => r.start));
       for (const c of done) if (!have.has(c.start)) S.results.push({ start: c.start, open: c.open, close: c.close, result: E.settle(c.open, c.close) });
       S.results.sort((a, b) => b.start - a.start); S.results.length = Math.min(S.results.length, 12);
@@ -739,7 +960,8 @@
     const saved = store.get('open', null);
     const hasSaved = saved && saved.start && ((saved.orders || []).length || (saved.positions && (saved.positions.up || saved.positions.down)) || (saved.pool && saved.pool.mine && (saved.pool.mine.up || saved.pool.mine.down)));
     startSim();
-    if (hasSaved && saved.feed === 'live') pendingRestore = saved;
+    if (S.acct) { /* leaderboard play: sync() below loads the open round from the server */ }
+    else if (hasSaved && saved.feed === 'live') pendingRestore = saved;
     else if (hasSaved) restore(saved);
     setProduct(S.product);
     structure(); render();
@@ -750,6 +972,11 @@
       else if (Date.now() - S.lastTickMs > 1500) ingest(S.price, Date.now());
     }, 250);
     connect(0, false);
+    for (const k of ['week', 'all']) $('lbTab-' + k).addEventListener('click', () => { S.lbTab = k; renderBoard(); });
+    loadBoard(); sync();
+    setInterval(() => { if (S.acct && !document.hidden) sync(); }, 30000);
+    setInterval(() => { if (!document.hidden) loadBoard(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); loadBoard(); } });
   }
   init();
 })();
