@@ -90,6 +90,8 @@ Practice only. Nothing takes deposits.
     (not yet checked: Codemagic app → Webhooks tab). Until that is fixed, the owner starts builds by hand
     (Start new build → branch main → "BTC5 iOS to TestFlight"). The owner started one by hand on 3 Dec 2026
     and the version with the order book and trade history is now on their iPhone.
+  - The build with stats, the round-end banner and the Haptics plugin (commit `79e69a1`) was started by hand and is
+    installed; the owner tested it on their iPhone on 4 Dec 2026 and reported it working.
   - The Android workflow has never run to completion and does not trigger automatically.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Paused by the owner: accounts and a backend (server-side rounds, balances, settlement).
