@@ -137,6 +137,11 @@ Practice only. Nothing takes deposits.
   the Android-device check (owner will borrow a friend's phone, Play Console app) and phone number (after ID
   approval). Apps cannot be created until these pass. Then: create the app "BTC5 Practice", upload the AAB to
   internal testing by hand (first upload must be manual), optionally a service account for automatic publishing.
+  Update same day: Google emailed "Your identity has been verified" and "Trader status declaration confirmed".
+  Left: device check (owner's old Motorola) and phone number. A daily read-only scheduled task
+  "btc5-play-console-check" (10:05) reports the status. The Gmail connector now reads the Play account's inbox.
+- 4 Dec 2026: the owner set up a TestFlight external group "Friends" and submitted it for Beta App Review;
+  after approval they enable the public link to share with friends.
 - Not started: native home-screen widgets and an iOS Live Activity for the round countdown. These need the
   native projects committed and the backend.
 
