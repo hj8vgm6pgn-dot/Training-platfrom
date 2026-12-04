@@ -113,7 +113,13 @@ Practice only. Nothing takes deposits.
   - 4 Dec 2026: Codemagic's Webhooks tab showed "No deliveries yet"; the owner clicked Update webhook and Codemagic
     reported a webhook present in the repo. The notes-only test push (`46dc64c`) showed up
     under Recent deliveries, so the webhook works; app pushes should now start iOS builds automatically.
-  - The Android workflow has never run to completion and does not trigger automatically.
+  - **Android (started 4 Dec 2026).** Workflow `android-release` (manual start) builds a signed AAB for Google Play
+    and a signed APK, version code = Codemagic build number + 100, versionName 1.0. It appends signing and version
+    settings to the generated `android/app/build.gradle` and uses the Codemagic keystore reference `btc5_upload`.
+    The upload keystore was generated on the owner's PC with Temurin JDK 21 and lives OUTSIDE the repo in
+    `Documents/BTC5-signing/` (keystore + a text file with the password; alias `btc5upload`, PKCS12, same password
+    for store and key). Never commit it. Play App Signing holds the final key, so a lost upload key can be reset.
+    Claude must not type the keystore password into Codemagic: the owner does that step.
   - The owner cannot share build logs except by photo or copy-paste from the Codemagic page.
 - Backend: Vercel functions plus Upstash Redis (Railway's trial had expired). Database connected 4 Dec 2026 by Claude
   in the owner's signed-in Vercel (team `updown6`): Upstash for Redis, **Free plan**, Frankfurt, named

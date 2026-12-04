@@ -1,4 +1,4 @@
-# Cloud builds for BTC5 (no Mac needed). This file must stay at the repo root; the app project is in app/.
+# Cloud builds for BTC5 (no Mac needed). Android: android-release makes a signed Play Store build (started by hand). This file must stay at the repo root; the app project is in app/.
 # iOS: first successful build was #2 on 3 Dec 2026. It now starts by itself on every push to main that changes
 # app/ (src/build.py rewrites app/www/index.html whenever the site changes) or this file. Notes-only pushes don't build.
 # Before the iOS workflow can run:
@@ -73,22 +73,55 @@ workflows:
         auth: integration
         submit_to_testflight: false
 
-  android-debug:
-    name: BTC5 Android test build
+  android-release:
+    name: BTC5 Android for Google Play
+    # Started by hand for now (Start new build > this workflow). The first upload to Google Play has to be done
+    # in Play Console by hand; automatic publishing needs a Google service account added later.
     working_directory: app
     max_build_duration: 30
     instance_type: mac_mini_m2   # the free plan only includes macOS M2 minutes
     environment:
       node: 22
       java: 21
+      android_signing:
+        - btc5_upload            # the upload keystore, added in Codemagic > Code signing identities > Android keystores
       vars:
         PLATFORM: android
     scripts:
       - *prepare
-      - name: Build installable APK
+      - name: Sign releases and set the version number
+        script: |
+          # android/ is generated fresh each build, so add the signing and numbering here. Codemagic provides the
+          # CM_KEYSTORE_* and CM_KEY_* variables from the keystore named above. Version code follows the iOS
+          # build number scheme (Codemagic build number + 100).
+          cat >> android/app/build.gradle <<GRADLE
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+              defaultConfig {
+                  versionCode $(($BUILD_NUMBER + 100))
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
+      - name: Build for Google Play (AAB) and for direct install (APK)
         script: |
           cd android
-          ./gradlew assembleDebug
+          ./gradlew bundleRelease assembleRelease
     artifacts:
-      - android/app/build/outputs/apk/debug/*.apk
-      - app/android/app/build/outputs/apk/debug/*.apk
+      - android/app/build/outputs/bundle/release/*.aab
+      - android/app/build/outputs/apk/release/*.apk
+      - app/android/app/build/outputs/bundle/release/*.aab
+      - app/android/app/build/outputs/apk/release/*.apk
